@@ -87,9 +87,10 @@ function summarise(thread: Observation[], start: string, end: string, arrivals: 
   const wasOpen = thread.slice(0, -1).some((r) => !r.fact.closed)
   const changed = last.local >= start
   // Omit routine, closed check-ins on past dates. Preserve the history of
-  // previously open issues for the manager in a collapsed earlier section.
+  // previously open issues at the end of the FYI group.
   if (!changed && f.closed && !wasOpen) return
-  const reopened = !f.closed && wasOpen && thread.slice(0, -1).some((r) => r.fact.closed)
+  const firstOpen = thread.findIndex((r) => !r.fact.closed)
+  const reopened = !f.closed && thread.slice(firstOpen + 1, -1).some((r) => r.fact.closed)
   let state: State = 'new_tonight'
   if (f.closed && !changed) state = 'resolved_earlier'
   else if (f.closed && wasOpen) state = 'newly_resolved'

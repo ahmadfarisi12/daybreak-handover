@@ -25,7 +25,9 @@ export function toLocal(timestamp: string, zone: string): string {
   offset(match[2])
   const local = new Date(Date.parse(timestamp) + offset(zone) * 60000)
   if (!Number.isFinite(local.getTime())) throw new InputError('Invalid timestamp.')
-  return local.toISOString().slice(0, 23)
+  // Keep sub-millisecond data when a request straddles the exact cutoff.
+  const tail = timestamp.match(/\.(?:\d{3})(\d{1,6})/)?.[1]?.replace(/0+$/, '') ?? ''
+  return local.toISOString().slice(0, 23) + tail
 }
 
 export function plusDays(day: string, days: number): string {
