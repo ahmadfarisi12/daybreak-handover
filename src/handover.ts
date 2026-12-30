@@ -42,6 +42,7 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
   const extra: Observation[] = []
   const flags: string[] = []
   const notes: string[] = []
+  let overdue = false
   const rule = latest.source.match(/deadline\s+is\s+(\d{1,3})\s+hours?\s+from\s+check[- ]?in/i)
   if (rule) {
     const unknown: string[] = []
@@ -55,8 +56,11 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
       extra.push(entry)
       const due = new Date(Date.parse(entry.local + 'Z') + Number(rule[1]) * 3600000).toISOString()
       if (due.slice(0, 23) < end) {
+        overdue = true
         flags.push(
-          'Room ' + room + ' appears overdue using the logged check-in. Verify the stay and submission record.',
+          'Room ' +
+            room +
+            ' appears overdue using the logged check-in. Verify the stay and submission record.',
         )
         notes.push(
           'Room ' +
@@ -70,44 +74,60 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
       }
     }
     if (unknown.length)
-      flags.push('Check-in times not confirmed for ' + unknown.join(', ') + '. Verify deadlines individually.')
+      flags.push(
+        'Check-in times not confirmed for ' + unknown.join(', ') + '. Verify deadlines individually.',
+      )
   }
   const detail =
     !rule && thread.length > 1 && rooms.size
       ? 'Passport follow-up recorded for rooms ' + [...rooms.keys()].join(', ') + '. ' + latest.detail
       : latest.detail
-  return { detail: [detail, ...notes].join(' '), flags, extra }
+  return { detail: [detail, ...notes].join(' '), flags, extra, overdue }
+}
+
+// Count changes in status, not repeated confirmations. A new open period
+// starts only after a real closure or the first report of a problem.
+function lifecycle(thread: Observation[], start: string) {
+  let opened: Observation | undefined
+  let resolved: Observation | undefined
+  let reopened = false
+  for (const row of thread) {
+    if (row.fact.closed) {
+      if (opened) resolved ??= row
+    } else if (!opened || resolved) {
+      reopened = Boolean(resolved)
+      opened = row
+      resolved = undefined
+    }
+  }
+  const last = thread.at(-1)!
+  if (!opened && last.local < start) return // omit old routine records
+  let state: State = 'new_tonight'
+  if (resolved) state = resolved.local >= start ? 'newly_resolved' : 'resolved_earlier'
+  else if (opened && opened.local < start) state = 'still_open'
+  return { state, reopened: reopened && !resolved, since: (opened ?? last).fact.day }
 }
 
 function summarise(thread: Observation[], start: string, end: string, arrivals: Map<string, Observation[]>) {
+  const period = lifecycle(thread, start)
+  if (!period) return
   const last = thread.at(-1)!
   const f = last.fact
-  const prior = thread.filter((r) => r.local < start)
-  const previous = prior.at(-1)?.fact
-  const wasOpen = thread.slice(0, -1).some((r) => !r.fact.closed)
-  const changed = last.local >= start
-  // Omit routine, closed check-ins on past dates. Preserve the history of
-  // previously open issues at the end of the FYI group.
-  if (!changed && f.closed && !wasOpen) return
-  const firstOpen = thread.findIndex((r) => !r.fact.closed)
-  const reopened = !f.closed && thread.slice(firstOpen + 1, -1).some((r) => r.fact.closed)
-  let state: State = 'new_tonight'
-  if (f.closed && !changed) state = 'resolved_earlier'
-  else if (f.closed && wasOpen) state = 'newly_resolved'
-  else if (!f.closed && previous && !previous.closed) state = 'still_open'
 
   const refs = thread.map((t) => t.fact.id)
   let detail = f.detail
+  let action = f.action
   const flags = [...f.flags]
   let extra: Observation[] = []
   if (f.key === 'passport' && !f.closed) {
     const report = reporting(thread, arrivals, end)
     detail = report.detail
+    if (report.overdue) action = 'Check overdue reporting first. Verify and submit outstanding passports.'
     flags.push(...report.flags)
     extra = report.extra
     refs.push(...extra.map((x) => x.fact.id))
   }
-  if (f.key.startsWith('noshow:') && reopened) {
+  if (f.key.startsWith('noshow:') && period.reopened) {
     const priorCharge = thread.slice(0, -1).findLast((t) => t.fact.closed)
     if (priorCharge) detail = priorCharge.fact.detail + ' ' + detail
   }
@@ -124,8 +144,6 @@ function summarise(thread: Observation[], start: string, end: string, arrivals: 
   }
   const location = f.room ? 'Room ' + f.room + ' · ' : ''
   const label = location + f.title
-  const overdue = flags.some((flag) => flag.includes('appears overdue'))
-  const action = overdue ? 'Check overdue reporting first. Verify and submit outstanding passports.' : f.action
   const text = [label + ' — ' + detail, action && 'Next step — ' + action, ...flags].filter(Boolean).join(' ')
   return {
     rank: weight(f.key),
@@ -137,12 +155,12 @@ function summarise(thread: Observation[], start: string, end: string, arrivals: 
       detail,
       action,
       priority: f.priority,
-      state,
+      state: period.state,
       refs,
       flags,
-      reopened,
+      reopened: period.reopened,
       updated: f.day,
-      since: thread.find((t) => !t.fact.closed)?.fact.day ?? f.day,
+      since: period.since,
     },
   }
 }
