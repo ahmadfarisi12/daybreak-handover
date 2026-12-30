@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseProse } from '../src/prose.ts'
+import { parseProse } from '../src/ingest/markdown.ts'
 
 function note(description: string) {
   const { facts } = parseProse('# 2026-05-30\n- Room 781 ' + description, '2026-05-30', [])

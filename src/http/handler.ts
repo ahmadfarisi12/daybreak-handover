@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { generate } from './handover.ts'
-import { InputError, readFeed } from './time.ts'
+import { generate } from '../handover.ts'
+import { InputError } from '../domain/model.ts'
+import { readFeed } from '../ingest/feed.ts'
 
 const files = new Map([
   ['/', ['index.html', 'text/html']],

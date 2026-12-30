@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { validDate, toLocal, readFeed, InputError } from '../src/time.ts'
+import { validDate, toLocal } from '../src/domain/clock.ts'
+import { InputError } from '../src/domain/model.ts'
+import { readFeed } from '../src/ingest/feed.ts'
 
 test('calendar validity is strict across leap years', () => {
   assert.equal(validDate('2024-02-29'), true)

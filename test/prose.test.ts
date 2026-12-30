@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseProse } from '../src/prose.ts'
+import { parseProse } from '../src/ingest/markdown.ts'
 import { generate } from '../src/handover.ts'
-import { InputError } from '../src/time.ts'
+import { InputError } from '../src/domain/model.ts'
 
 test('relief notes keep their date and verbatim evidence when the manager changes mornings', () => {
   const log = readFileSync(new URL('../data/night-logs.md', import.meta.url), 'utf8')

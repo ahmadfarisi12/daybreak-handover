@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { generate } from '../src/handover.ts'
-import { readFeed } from '../src/time.ts'
+import { readFeed } from '../src/ingest/feed.ts'
 
 const feed = readFeed({
   ...JSON.parse(readFileSync('data/events.json', 'utf8')),

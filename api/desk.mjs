@@ -1,4 +1,4 @@
-import { handler } from '../dist/http.js'
+import { handler } from '../dist/http/handler.js'
 
 // Normalize the rewritten URL before using the same Node handler as local runs.
 const serve = handler()

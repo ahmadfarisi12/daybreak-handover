@@ -1,6 +1,12 @@
-# Daybreak
+# Daybreak — Morning Handover
 
-A morning handover for the front desk. Pick a date, scan urgent follow-ups, then select an item to see the original notes and system records. The sample hotel comes from [Vouch’s brief](BRIEF.md).
+[Open the live handover](https://daybreak-handover.vercel.app/) · [Decision log](DECISIONS.md) · [Agent guide](AGENTS.md) · [Assessment brief](BRIEF.md)
+
+At 07:00, the front desk needs to know what to handle first. Daybreak groups related events across shifts, ranks the work and links each item to the original notes. Select an item to inspect the evidence behind a recommendation.
+
+Try **30 May 2026**. Open room 312 to follow a no-show charge from the first report through a Chinese note to a guest dispute. Under **FYI**, find the corridor leak near 215. Go back to **29 May** to see when the repair was first confirmed.
+
+The public demo uses Vouch’s sample hotel. Use example data only.
 
 ## Run
 
@@ -10,22 +16,22 @@ Use Node.js 24. The server has no runtime dependencies.
 npm start
 ```
 
-Open [the browser view](http://127.0.0.1:3000). The sample opens on 30 May 2026. Go back one day to see the corridor leak move from **Resolved earlier** to **Newly resolved**. Select room 312 to read the original Chinese note between the first no-show and the guest’s later dispute.
+Open [the local browser view](http://127.0.0.1:3000). The server binds to loopback by default. Set `PORT` to use another port.
 
 ## Generate a handover
 
 The browser loads the sample once and posts the same shape expected from another hotel. Use a shell with curl to run this from any directory.
 
 ```sh
-BASE=http://127.0.0.1:3000
+BASE=https://daybreak-handover.vercel.app
 curl -fsS "$BASE/sample?morningDate=2026-05-29" | \
   curl -fsS "$BASE/handover" -H "Content-Type: application/json" --data-binary @-
 ```
 
-From the repository directory, this variant uses the two supplied files directly and works in PowerShell 7 on Windows.
+For the local server in PowerShell 7.4 or later, use the same two endpoints.
 
 ```powershell
-node sample.mjs 2026-05-30 | curl.exe -fsS http://127.0.0.1:3000/handover -H "Content-Type: application/json" --data-binary "@-"
+curl.exe -fsS "http://127.0.0.1:3000/sample?morningDate=2026-05-30" | curl.exe -fsS http://127.0.0.1:3000/handover -H "Content-Type: application/json" --data-binary "@-"
 ```
 
 Use `POST /handover` with JSON containing `hotel` (id, name, signed UTC offset), `morningDate` (YYYY-MM-DD), `events` (array) and `proseText` (string). Event timestamps require an offset or Z. Each item includes a complete `text` plus display fields, priority, state, flags and source IDs. Resolve a reference with `report.sources[id].text`. See [DECISIONS.md](DECISIONS.md) for matching, uncertainty and supported prose.
@@ -43,10 +49,21 @@ Use `POST /handover` with JSON containing `hotel` (id, name, signed UTC offset),
 ```sh
 npm ci
 npm run check
+npm run build
 ```
 
 This checks TypeScript, browser script syntax and the Node test suite. The HTTP tests start ephemeral loopback servers. They include an injected generation failure and check that errors keep a request ID without exposing private exception text.
 
-## Run on a host
+## How a request moves through the project
 
-Start from the repository root with `node src/server.ts`, `HOST=0.0.0.0` and the provider’s `PORT`. The Dockerfile uses the same entry point and a non-root user. The process reads only the supplied examples from disk. Incoming handovers are computed in memory. The demo has no login and is intended for example data only.
+| Location | Responsibility |
+| --- | --- |
+| [public/](public/) | Date selection, priority filters, source inspection and retry |
+| [src/http/](src/http/) | Local server, request limits, responses and structured logs |
+| [src/ingest/](src/ingest/) | Validate the feed and extract observations from desk events and dated Markdown |
+| [src/handover.ts](src/handover.ts) | Apply the hotel-local cutoff before reconciling observations |
+| [src/domain/](src/domain/) | Clock arithmetic, issue history, reporting deadlines and ranking |
+| [api/desk.mjs](api/desk.mjs) | Adapt Vercel routes to the same HTTP handler |
+| [test/](test/) | Exercise the rules and HTTP contract against [sample data](data/) and synthetic inputs |
+
+The hosted build compiles TypeScript into `dist/`. Vercel serves `public/` directly and forwards `/sample` and `/handover` to the Node function. The application computes each report in memory.
