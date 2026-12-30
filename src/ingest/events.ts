@@ -1,5 +1,5 @@
 import type { DeskEvent, Fact, Priority } from '../domain/model.ts'
-import { depositWaiver, embeddedInstruction, negatedCompletion, refundRequest } from './signals.ts'
+import { depositWaiver, embeddedInstruction, hasOutstandingWork, refundRequest } from './signals.ts'
 
 // A room can have several unrelated issues. Only merge a known topic at a
 // known location, except for the property's shared immigration backlog.
@@ -42,10 +42,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   if (!closed && !['pending', 'unresolved', 'open'].includes(status))
     flags.push('Unrecognised status. Verify before closing.')
   const waiver = depositWaiver(text)
-  const incomplete =
-    negatedCompletion.test(text) ||
-    /\b(?:still (?:open|pending|unresolved|broken)|remains out of order|needs? follow[- ]?up)\b/i.test(text)
-  if (closed && !waiver && incomplete) {
+  if (closed && !waiver && hasOutstandingWork(text)) {
     flags.push('Marked resolved, but the description indicates outstanding work.')
     fact.closed = false
     fact.priority = 'pending'
