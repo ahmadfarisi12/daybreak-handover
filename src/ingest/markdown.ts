@@ -3,6 +3,19 @@ import { InputError, type Fact } from '../domain/model.ts'
 import { classify } from './notes.ts'
 
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
+// Only interpret shift labels in headings. The same words in a staff note
+// must not reset the shift. Thai and East Asian labels can touch the date.
+const nightLabel =
+  /(?<!\p{L})(?:night|nuit(?: du)?|noche(?: del?)?|malam|đêm(?: ngày)?)(?!\p{L})|คืนวันที่|กะกลางคืน|夜班|夜勤|야간(?: 근무)?|밤/iu
+const morningLabel =
+  /(?<!\p{L})(?:morning|matin(?: du)?|mañana(?: del?)?|pagi|sáng(?: ngày)?)(?!\p{L})|เช้าวันที่|กะเช้า|早班|早上|早晨|朝|아침|오전/iu
+
+function isHeader(line: string) {
+  if (/^(?:#+\s|night (?:of|shift)\b|morning (?:of|handover)\b|\d{4}-\d\d-\d\d\s*$)/i.test(line)) return true
+  const label = line.match(nightLabel) ?? line.match(morningLabel)
+  return label?.index === 0 && /^\s*[:：]?\s*(?:\d{4}-\d\d-\d\d|$)/.test(line.slice(label[0].length))
+}
+
 // Use the end of a dated shift, not a clock time invented for a paragraph.
 function headingDay(header: string, anchor: string): string | undefined {
   const normal = header.replace(
@@ -29,9 +42,7 @@ function headingDay(header: string, anchor: string): string | undefined {
     day = years.sort((a, b) => distance(a) - distance(b))[0] + suffix
   }
   if (!validDate(day)) throw new InputError('Invalid night log date')
-  return dates.length === 1 && /\bnight\b/i.test(header) && !/\bmorning\b/i.test(header)
-    ? plusDays(day, 1)
-    : day
+  return dates.length === 1 && nightLabel.test(header) && !morningLabel.test(header) ? plusDays(day, 1) : day
 }
 
 // A clock prefix is hotel-local unless an explicit offset says otherwise.
@@ -75,14 +86,15 @@ export function parseProse(proseText: string, morningDate: string, eventDays: st
     const line = i + 1
     let raw = lines[i].trim()
     if (!raw || /^(?:-{3,}|={3,})$/.test(raw)) continue
-    const isHeader = /^(?:#+\s|night (?:of|shift)\b|morning (?:of|handover)\b|\d{4}-\d\d-\d\d\s*$)/i
-    if (isHeader.test(raw)) {
+    if (isHeader(raw)) {
       const day = headingDay(raw, anchor)
       if (day) {
         morning = day
         if (!days.length && !/\b\d{4}\b/.test(raw))
           warnings.add('Night log year inferred from the requested morning. Verify the year.')
-      } else if (/\b(?:night|morning|shift|handover)\b/i.test(raw)) morning = undefined
+      } else if (nightLabel.test(raw) || morningLabel.test(raw) || /\b(?:shift|handover)\b/i.test(raw)) {
+        morning = undefined
+      }
       continue
     }
     if (
