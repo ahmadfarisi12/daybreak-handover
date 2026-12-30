@@ -116,6 +116,39 @@ test('AM, PM and offset timestamps cannot move a post-cutoff fix into the report
   assert.equal(sources['prose:7'].local, '2026-05-30T07:00:00.000')
 })
 
+test('Thai and full-width clock prefixes obey the cutoff and keep their original spelling', () => {
+  const hotel = { id: 'desk', name: 'Desk', timezone: '+08:00' }
+  for (const heading of ['## คืนวันที่๒๐๒๖-๐๕-๒๙', '## 夜勤２０２６－０５－２９', '## Night of 2026-05-29']) {
+    const lines = [
+      heading,
+      '- ๒๓:๕๙ ห้อง ๔๒๖ แอร์เสีย',
+      '- ０７：００ ４２６号室のエアコンはまだ故障中。',
+      '- ๐๗:๐๑ ห้อง ๔๒๖ แอร์ซ่อมแล้ว',
+      '- ０７：０５ ４２６号室のエアコンは修理済み。',
+    ]
+    const { items, sources } = generate({
+      hotel,
+      morningDate: '2026-05-30',
+      events: [],
+      proseText: lines.join('\n'),
+    })
+    assert.equal(items.length, 1, heading)
+    assert.equal(items[0].priority, 'act')
+    assert.equal(items[0].room, '426')
+    assert.deepEqual(items[0].refs, ['prose:2', 'prose:3'])
+    assert.deepEqual(
+      items[0].refs.map((id) => sources[id].text),
+      lines.slice(1, 3),
+    )
+    assert.equal(sources['prose:2'].local, '2026-05-29T23:59:00.000')
+    assert.equal(sources['prose:3'].local, '2026-05-30T07:00:00.000')
+  }
+  assert.throws(
+    () => parseProse('## Night of 2026-05-29\n- ๒๕:๐๐ ห้อง ๔๒๖ แอร์เสีย', '2026-05-30', []),
+    InputError,
+  )
+})
+
 test('an undated shift does not inherit the last dated section', () => {
   const log = '## Night of 2026-05-29\n- Room 411 AC broken\n## Next shift\n- Room 411 AC fixed'
   const { facts, warnings } = parseProse(log, '2026-05-30', [])

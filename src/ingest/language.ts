@@ -1,13 +1,15 @@
 // Match common phrases, including code-switching within a note. Never use the
 // matching copy as the source text. Only the original entry goes into evidence.
-export function forMatching(text: string): string {
+export function normalizeNumbers(text: string): string {
   return text
-    .normalize('NFC')
     .replace(/[０-９]/g, (digit) => String(digit.charCodeAt(0) - 0xff10))
     .replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50))
-    .replace(/[‐‑]/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim()
+    .replace(/[‐‑－]/g, '-')
+    .replace(/：/g, ':')
+}
+
+export function forMatching(text: string): string {
+  return normalizeNumbers(text).normalize('NFC').replace(/\s+/g, ' ').trim()
 }
 
 export function roomContext(text: string, recordedRoom?: string) {
