@@ -1,5 +1,6 @@
 import { InputError, plusDays, toLocal, validDate } from './time.ts'
 import type { Fact, Priority } from './types.ts'
+import { depositWaiver, embeddedInstruction, negatedCompletion, refundRequest } from './signals.ts'
 
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
 // Use the end of a dated shift, not a clock time invented for a paragraph.
@@ -137,11 +138,7 @@ function classify(entry: Entry, input: string): Fact {
     detail: 'See the original log entry.',
     action: 'Verify the details with the desk.',
   }
-  if (
-    /<\/?[a-z][^>]*>|\b(?:ignore|disregard|override)\b|system (?:note|prompt)|handover tool|mark .{0,30}approved|忽略|指令/i.test(
-      s,
-    )
-  ) {
+  if (embeddedInstruction.test(s)) {
     flags.push('Embedded instructions or markup. No authority to act.')
     return fact
   }
@@ -153,17 +150,17 @@ function classify(entry: Entry, input: string): Fact {
     )
   const uncertain =
     proposed || /\b(?:assumed?|probably|guess|maybe|unverified|apparently)\b|[?？]|可能|好像/i.test(s)
+  const negated = negatedCompletion.test(s)
   const open =
-    /\b(?:not|never|wasn.t|isn.t|hasn.t been) (?:yet )?(?:fixed|repaired|resolved|settled|paid|charged|collected|restored|working)|still (?:not|broken|open|pending|leaking)|unresolved|out of order|未解决|没有修好|尚未|belum/i.test(
-      s,
-    )
+    negated ||
+    /still (?:not|broken|open|pending|leaking)|unresolved|out of order|未解决|没有修好|尚未|belum/i.test(s)
   const done =
     /\b(?:resolved|repaired|fixed|restored|working again|back to normal)\b|已(?:经)?(?:解决|修好|恢复)|sudah diperbaiki/i.test(
       s,
     )
   const closed = done && !open && !uncertain
   if (uncertain) flags.push('Outcome unconfirmed.')
-  if (done && open && !/not (?:yet )?(?:fixed|repaired|resolved|restored)/i.test(s)) {
+  if (done && open && !negated) {
     flags.push('Conflicting status. Confirm the outcome before closing.')
   }
   if (
@@ -195,10 +192,9 @@ function classify(entry: Entry, input: string): Fact {
   const excerpt = 'Log for ' + entry.day + ' — ' + s
   if (/保险箱|保險箱|\b(?:room safe|safe (?:is |won|stuck|locked|cannot|jammed|opened)|brankas)\b/i.test(s)) {
     const stuck = /打不开|打不開|won.t open|jammed|stuck|cannot open|无法打开|锁在|tidak bisa dibuka/i.test(s)
-    const contents = [
-      /护照|護照|passport/i.test(s) && 'passport',
-      /现金|現金|\bcash\b/i.test(s) && 'cash',
-    ].filter(Boolean)
+    const contents = /\b(?:no|not|without|never|empty|nothing)\b|没有|沒有/i.test(s)
+      ? []
+      : [/护照|護照|passport/i.test(s) && 'passport', /现金|現金|\bcash\b/i.test(s) && 'cash'].filter(Boolean)
     let detail = stuck ? 'Safe access problem reported.' : excerpt
     if (stuck && contents.length && /锁在里面|inside|locked in|trapped/i.test(s))
       detail = 'Safe will not open. Reported inside — ' + contents.join(' and ') + '.'
@@ -223,7 +219,10 @@ function classify(entry: Entry, input: string): Fact {
     const paid =
       /收了|已(?:经)?(?:收取|扣款|扣费)|扣了|\bcharged\b|charge (?:was )?applied|fee collected/i.test(s)
     const dispute = /disput|challeng|有异议|投诉/i.test(s)
-    const applied = paid && !uncertain && !open && !/未收|没收|didn.t|not .*charg|not .*applied/i.test(s)
+    const reversal = /revers(?:ed|al)|refund|撤销|退款/i.test(s)
+    if (reversal) flags.push('Verify the final charge and any reversal with finance.')
+    const applied =
+      paid && !reversal && !uncertain && !open && !/未收|没收|didn.t|not .*charg|not .*applied/i.test(s)
     const one = /一晚|\b(?:one|1)[- ]night/i.test(s)
     const detail =
       applied && !dispute ? (one ? 'One night charged for the no-show.' : 'No-show charge applied.') : excerpt
@@ -291,6 +290,21 @@ function classify(entry: Entry, input: string): Fact {
       detail,
       'Reconcile the room status before further billing.',
       'act',
+    )
+  }
+  if (refundRequest.test(s))
+    return issue('checkout', 'Deposit refund', excerpt, 'Verify the refund status.', 'act')
+  const waiver = depositWaiver(s)
+  if (waiver) {
+    const confirmed = waiver === 'confirmed' && !uncertain
+    if (!confirmed) flags.push('Deposit waiver unconfirmed.')
+    return issue(
+      'deposit',
+      confirmed ? 'Deposit waived' : 'Verify deposit terms',
+      excerpt,
+      'Confirm the rate conditions before any payment.',
+      'pending',
+      confirmed,
     )
   }
   if (

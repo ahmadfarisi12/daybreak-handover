@@ -1,4 +1,5 @@
 import type { DeskEvent, Fact, Priority } from './types.ts'
+import { depositWaiver, embeddedInstruction, negatedCompletion, refundRequest } from './signals.ts'
 
 // A room can have several unrelated issues. Only merge a known topic at a
 // known location, except for the property's shared immigration backlog.
@@ -26,12 +27,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
 
   // Never promote guest-supplied instructions to recommendations, approvals
   // or resolutions. An operator can still inspect the complete original.
-  if (
-    !text ||
-    /<\/?[a-z][^>]*>|\b(?:ignore|disregard|override)\b|system (?:note|prompt)|handover tool|mark .{0,30}approved/i.test(
-      text,
-    )
-  ) {
+  if (!text || embeddedInstruction.test(text)) {
     fact.title = text ? 'Untrusted message' : 'Incomplete record'
     fact.detail = text ? 'The original entry is available for review.' : 'No description recorded.'
     flags.push(text ? 'Embedded instructions or markup. No authority to act.' : 'Missing description.')
@@ -45,12 +41,11 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
 
   if (!closed && !['pending', 'unresolved', 'open'].includes(status))
     flags.push('Unrecognised status. Verify before closing.')
-  const waived = /\bwaives (?:the )?deposit|deposit (?:is |was )?waived|no deposit (?:is )?required/i.test(text)
+  const waiver = depositWaiver(text)
   const incomplete =
-    /\b(?:still (?:open|pending|unresolved|broken|not collected)|not (?:yet )?(?:fixed|resolved|repaired)|remains out of order|needs? follow[- ]?up)\b/i.test(
-      text,
-    )
-  if (closed && !waived && incomplete) {
+    negatedCompletion.test(text) ||
+    /\b(?:still (?:open|pending|unresolved|broken)|remains out of order|needs? follow[- ]?up)\b/i.test(text)
+  if (closed && !waiver && incomplete) {
     flags.push('Marked resolved, but the description indicates outstanding work.')
     fact.closed = false
     fact.priority = 'pending'
@@ -81,7 +76,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
     if (/booking name.+(?:did not match|mismatch).+passport/i.test(text)) {
       fact.detail =
         'The booking name did not match the passport.' +
-        (/allowed entry/i.test(text) ? ' Entry was allowed.' : '')
+        (/(?:^|[,.] )allowed entry[.,]/i.test(text) ? ' Entry was allowed.' : '')
       if (!fact.closed) flags.push('Name mismatch.')
     }
   } else if (type === 'no_show' || /\bno[- ]show\b/i.test(text)) {
@@ -112,16 +107,17 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
     if (/no photos?|without photos?/i.test(text)) flags.push('No photos recorded.')
     if (/no (?:manager )?approval|without (?:manager )?approval|not approved/i.test(text))
       flags.push('Approval missing.')
-  } else if (type === 'early_checkout_request' || /deposit refund|refund of (?:the )?deposit/i.test(text)) {
-    const refund = /refund/i.test(text) && /invoice/i.test(text)
-    topic(
-      'checkout',
-      refund ? 'Refund and invoice' : 'Checkout request',
-      refund ? 'Check whether the refund and invoice were issued.' : 'Verify the checkout record.',
-      'act',
-    )
+  } else if (type === 'early_checkout_request' || refundRequest.test(text)) {
+    if (!refundRequest.test(text)) topic('checkout', 'Checkout request', 'Verify the checkout record.', 'act')
+    else if (/invoice/i.test(text))
+      topic('checkout', 'Refund and invoice', 'Check whether the refund and invoice were issued.', 'act')
+    else topic('checkout', 'Deposit refund', 'Verify the refund status.', 'act')
     fact.detail = `Logged ${day} — ${text}`
-  } else if (waived) {
+  } else if (waiver === 'verify') {
+    fact.closed = false
+    flags.push('Deposit waiver unconfirmed.')
+    topic('deposit', 'Verify deposit terms', 'Confirm the rate conditions before any payment.')
+  } else if (waiver === 'confirmed') {
     topic('deposit', 'Deposit waived', 'Do not collect the waived deposit.', 'fyi')
     fact.detail = `${/prepaid in full/i.test(text) ? 'Prepaid in full. ' : ''}Deposit not required.`
   } else if (type === 'deposit_issue' || (type === 'finance_note' && /\bdeposit\b/i.test(text))) {
