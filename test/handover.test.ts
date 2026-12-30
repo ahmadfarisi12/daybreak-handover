@@ -26,6 +26,24 @@ test('a later note about an outstanding deposit preserves the amount and the ear
   assert.match(find(30, 'evt_0014').flags.join(' '), /Departure date unclear.*2026-05-30/)
 })
 
+test('a confirmed deposit in a later log closes the original thread without requesting payment again', () => {
+  const deposit = feed.events.find((event) => event.id === 'evt_0007')!
+  for (const wording of [
+    'The guest paid the SGD 100 deposit.',
+    'Deposit settled in cash.',
+    'Deposit now paid in full.',
+  ]) {
+    const proseText = '## Night of 2026-05-29\n- 309 — ' + wording
+    const result = generate({ ...feed, events: [deposit], proseText })
+    assert.equal(result.items.length, 1)
+    const [item] = result.items
+    assert.equal(item.state, 'newly_resolved', wording)
+    assert.equal(item.priority, 'fyi')
+    assert.equal(item.action, undefined)
+    assert.deepEqual(item.refs, [deposit.id, 'prose:2'])
+  }
+})
+
 test('the leak resolves on the 29th and stays closed on the 30th', () => {
   assert.equal(find(28, 'evt_0008').state, 'still_open')
   assert.equal(find(29, 'evt_0008').state, 'newly_resolved')
