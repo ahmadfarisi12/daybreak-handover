@@ -30,6 +30,59 @@ async function serve(t: TestContext, build?: Parameters<typeof handler>[0]) {
   return { base, post, logs }
 }
 
+test('browser entry point and linked assets have the expected MIME types and headers', async (t) => {
+  const { base } = await serve(t)
+  const files = {
+    '/': 'text/html',
+    '/app.js': 'text/javascript',
+    '/styles.css': 'text/css',
+    '/sun.svg': 'image/svg+xml',
+  }
+  let html = ''
+  for (const [path, mime] of Object.entries(files)) {
+    const response = await fetch(base + path)
+    assert.equal(response.status, 200, path)
+    assert.equal(response.headers.get('Content-Type')?.split(';')[0], mime)
+    assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff')
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.match(response.headers.get('Content-Security-Policy') ?? '', /default-src 'self'/)
+    const content = await response.text()
+    assert.ok(content.trim(), path)
+    if (path === '/') html = content
+    else assert.ok(html.includes('"' + path + '"'), path)
+  }
+  assert.match(html, /<input[^>]*type="date"/)
+})
+
+test('the sample JSON honours a requested morning instead of the default', async (t) => {
+  const { base } = await serve(t)
+  const morningDate = '2028-02-29'
+  const response = await fetch(base + '/sample?morningDate=' + morningDate)
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('Content-Type') ?? '', /^application\/json/)
+  assert.equal((await response.json()).morningDate, morningDate)
+})
+
+test('method, media type and size errors each carry a distinct request ID', async (t) => {
+  const { base, post } = await serve(t)
+  const url = base + '/handover'
+  const requests = [
+    [405, await fetch(url)],
+    [415, await fetch(url, { method: 'POST', body: JSON.stringify(empty) })],
+    [413, await post({ ...empty, proseText: 'x'.repeat(1024 * 1024) })],
+  ] as const
+  const ids = new Set<string>()
+  for (const [status, response] of requests) {
+    assert.equal(response.status, status)
+    if (status === 405) assert.equal(response.headers.get('Allow'), 'POST')
+    const body = await response.json()
+    assert.ok(body.error && body.requestId)
+    assert.equal(body.requestId, response.headers.get('X-Request-Id'))
+    ids.add(body.requestId)
+  }
+  assert.equal(ids.size, requests.length)
+})
+
 test('GET /sample can be posted directly; logs identify the run without guest names or descriptions', async (t) => {
   const { base, post, logs } = await serve(t)
   const sample = await fetch(base + '/sample')
