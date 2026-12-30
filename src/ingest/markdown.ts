@@ -1,6 +1,7 @@
 import { plusDays, toLocal, validDate } from '../domain/clock.ts'
 import { InputError, type Fact } from '../domain/model.ts'
 import { classify } from './notes.ts'
+import { normalizeNumbers } from './language.ts'
 
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
 // Only interpret shift labels in headings. The same words in a staff note
@@ -49,11 +50,14 @@ function headingDay(header: string, anchor: string): string | undefined {
 // Evening times refer to the opening date. Noon belongs to the morning date
 // and must not silently move back a day to pass the cutoff.
 function readClock(text: string, morning: string | undefined, zone: string) {
-  const clock = text.match(
+  // Numeric normalization is length-preserving. Slice the original below
+  // so the description and source evidence retain their exact spelling.
+  const numeric = normalizeNumbers(text)
+  const clock = numeric.match(
     /^\[?(?:(\d{4}-\d\d-\d\d)[ T])?(\d{1,2})(?::(\d\d)(?::(\d\d(?:\.\d{1,9})?))?|(?=\s*[ap]\.?m))(?:\s*([ap])\.?m\.?)?(Z|[+-]\d\d:\d\d)?\]?(?=\s|$|[-–—](?!\d))/i,
   )
   if (!clock) {
-    if (/^\[?(?:\d{4}-\d\d-\d\d[ T])?\d{1,2}:\d/.test(text))
+    if (/^\[?(?:\d{4}-\d\d-\d\d[ T])?\d{1,2}:\d/.test(numeric))
       throw new InputError('Invalid night log timestamp')
     return { day: morning, body: text }
   }
@@ -86,13 +90,18 @@ export function parseProse(proseText: string, morningDate: string, eventDays: st
     const line = i + 1
     let raw = lines[i].trim()
     if (!raw || /^(?:-{3,}|={3,})$/.test(raw)) continue
-    if (isHeader(raw)) {
-      const day = headingDay(raw, anchor)
+    const header = normalizeNumbers(raw).normalize('NFC')
+    if (isHeader(header)) {
+      const day = headingDay(header, anchor)
       if (day) {
         morning = day
-        if (!days.length && !/\b\d{4}\b/.test(raw))
+        if (!days.length && !/\b\d{4}\b/.test(header))
           warnings.add('Night log year inferred from the requested morning. Verify the year.')
-      } else if (nightLabel.test(raw) || morningLabel.test(raw) || /\b(?:shift|handover)\b/i.test(raw)) {
+      } else if (
+        nightLabel.test(header) ||
+        morningLabel.test(header) ||
+        /\b(?:shift|handover)\b/i.test(header)
+      ) {
         morning = undefined
       }
       continue
