@@ -90,3 +90,25 @@ test('hotel-local 07:00 is inclusive to the instant and a later event is not evi
   assert.equal(result.items[0].state,'new_tonight')
   assert.ok(!result.sources.time2)
 })
+
+test('partial passport submission cannot close unrelated cases', () => {
+  const events = [
+    {...feed.events[2],id:'a',room:'533',timestamp:'2026-05-28T06:30:00+08:00'},
+    {...feed.events[2],id:'b',room:'444',timestamp:'2026-05-28T06:31:00+08:00'},
+    {...feed.events[2],id:'c',room:'533',status:'resolved',description:'Passport submitted.',timestamp:'2026-05-30T02:00:00+08:00'}
+  ]
+  const single = generate({...feed,events:[events[0],events[2]],proseText:''})
+  assert.equal(single.items[0].state,'newly_resolved')
+  const multi = generate({...feed,events,proseText:''})
+  assert.equal(multi.items[0].state,'still_open')
+  assert.match(multi.items[0].text,/444/)
+  assert.ok(multi.items[0].flags.length)
+})
+
+test('a timed prose resolution after 07:00 is excluded until the following handover', () => {
+  const proseText = '## Night of 2026-05-29\n- 23:20 Room 450 Wi-Fi dropping\n- 07:01 Room 450 Wi-Fi restored'
+  const result=generate({...feed,events:[],proseText})
+  assert.equal(result.items.length,1)
+  assert.equal(result.items[0].priority,'pending')
+  assert.deepEqual(Object.keys(result.sources),['prose:2'])
+})

@@ -24,11 +24,11 @@ function evidence({fact: f, local, event}: Observation) {
 // check-in only when the log actually supplies the reporting rule.
 function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, end: string) {
   const latest = thread.at(-1)!.fact
-  const rooms = new Set<string>()
-  for (const {fact} of thread) {
-    if (fact.room) rooms.add(fact.room)
+  const rooms = new Map<string,string>()
+  for (const {fact,local} of thread) {
+    if (fact.room && !rooms.has(fact.room)) rooms.set(fact.room,local)
     for (const list of fact.source.matchAll(/\brooms?\s+([\d,\s]+(?:and\s+\d+)?)/gi)) {
-      for (const room of list[1].match(/\d+/g) ?? []) rooms.add(room)
+      for (const room of list[1].match(/\d+/g) ?? []) if (!rooms.has(room)) rooms.set(room,local)
     }
   }
   const extra: Observation[] = []
@@ -37,9 +37,8 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
   const rule = latest.source.match(/deadline\s+is\s+(\d{1,3})\s+hours?\s+from\s+check[- ]?in/i)
   if (rule) {
     const unknown: string[] = []
-    for (const room of rooms) {
-      const firstMention = thread.find(t => t.fact.room === room || t.fact.source.split(/\D+/).includes(room))
-      const candidates = (arrivals.get(room) ?? []).filter(a => a.local <= firstMention!.local)
+    for (const [room,firstMention] of rooms) {
+      const candidates = (arrivals.get(room) ?? []).filter(a => a.local <= firstMention)
       if (candidates.length !== 1) { unknown.push(room); continue }
       const entry = candidates[0]
       extra.push(entry)
@@ -52,7 +51,7 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
     if (unknown.length) flags.push('Check-in times not confirmed for ' + unknown.join(', ') + '. Verify deadlines individually.')
   }
   const detail = !rule && thread.length > 1 && rooms.size
-    ? 'Passport follow-up recorded for rooms ' + [...rooms].join(', ') + '. ' + latest.detail
+    ? 'Passport follow-up recorded for rooms ' + [...rooms.keys()].join(', ') + '. ' + latest.detail
     : latest.detail
   return { detail: [detail, ...notes].join(' '), flags, extra }
 }
@@ -101,7 +100,8 @@ function summarise(thread: Observation[], start: string, end: string, arrivals: 
   }
   const location = f.room ? 'Room ' + f.room + ' · ' : ''
   const label = location + f.title
-  const action = f.action
+  const overdue = flags.some(flag => flag.includes('appears overdue'))
+  const action = overdue ? 'Check overdue reporting first. Verify and submit outstanding passports.' : f.action
   const text = [label + ' — ' + detail, action && 'Next step — ' + action, ...flags].filter(Boolean).join(' ')
   return {
     rank: weight(f.key), evidence: [...thread, ...extra],
@@ -148,6 +148,15 @@ export function generate(feed: Feed) {
       arrivals.set(room,list)
     }
     const thread = threads.get(key) ?? []
+    // A successful scan in one room does not resolve another room's backlog.
+    if (key === 'passport' && row.fact.closed && thread.some(o=>!o.fact.closed &&
+        (!row.fact.room || o.fact.room !== row.fact.room)) &&
+        !/\b(?:all|backlog)\b.{0,70}(?:submitted|filed|cleared)|全部已提交/i.test(row.fact.source)) {
+      row.fact.closed = false
+      row.fact.priority = 'act'
+      row.fact.flags.push('The update does not confirm closure of the entire passport backlog.')
+      row.fact.action = 'Confirm which submissions are still outstanding.'
+    }
     thread.push(row)
     threads.set(key,thread)
   }

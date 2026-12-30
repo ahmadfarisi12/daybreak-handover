@@ -29,7 +29,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   }
 
   if (!closed && !['pending', 'unresolved', 'open'].includes(status)) flags.push('Unrecognised status. Verify before closing.')
-  const waived = /\bwaives (?:the )?deposit|deposit (?:is |was )?waived|no deposit required/i.test(text)
+  const waived = /\bwaives (?:the )?deposit|deposit (?:is |was )?waived|no deposit (?:is )?required/i.test(text)
   const incomplete = /\b(?:still (?:open|pending|unresolved|broken|not collected)|not (?:yet )?(?:fixed|resolved|repaired)|remains out of order|needs? follow[- ]?up)\b/i.test(text)
   if (closed && !waived && incomplete) {
     flags.push('Marked resolved, but the description indicates outstanding work.')
@@ -70,27 +70,30 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
       if (call) fact.detail = `Guest disputes the charge and reports a cancellation call at ${call[1]}. The call was not verified.`
     }
   } else if (type === 'damage_report' || /damage (?:fee|charge)/i.test(text)) {
-    topic('damage', 'Damage report', 'Hold any charge pending evidence and manager approval.', 'act')
+    const proposed = /propos|suggest|request/i.test(text) && text.match(/\b[A-Z]{3} [\d,]+(?:\.\d\d)?(?= damage)/)?.[0]
+    topic('damage', proposed ? 'Proposed ' + proposed + ' damage fee' : 'Damage report', 'Hold any charge pending evidence and manager approval.', 'act')
     if (/no photos?|without photos?/i.test(text)) flags.push('No photos recorded.')
     if (/no (?:manager )?approval|without (?:manager )?approval|not approved/i.test(text)) flags.push('Approval missing.')
   } else if (type === 'early_checkout_request' || /deposit refund|refund of (?:the )?deposit/i.test(text)) {
     const refund = /refund/i.test(text) && /invoice/i.test(text)
-    topic('checkout', 'Checkout request', refund ? 'Check whether the refund and invoice were issued.' : 'Verify the checkout record.', 'act')
+    topic('checkout', refund ? 'Refund and invoice' : 'Checkout request', refund ? 'Check whether the refund and invoice were issued.' : 'Verify the checkout record.', 'act')
     fact.detail = `Logged ${day} — ${text}`
   } else if (waived) {
     topic('deposit', 'Deposit waived', 'Do not collect the waived deposit.', 'fyi')
     fact.detail = `${/prepaid in full/i.test(text) ? 'Prepaid in full. ' : ''}Deposit not required.`
   } else if (type === 'deposit_issue' || (type === 'finance_note' && /\bdeposit\b/i.test(text))) {
     const finance = /finance before check[- ]?out/i.test(text)
-    topic('deposit', 'Deposit', finance ? 'Flag to finance before checkout.' : 'Check deposit collection with the desk.', 'act')
     const amount = text.match(/\b([A-Z]{3} [\d,.]+) deposit\b/)?.[1]
+    topic('deposit', amount ? amount + ' deposit' : 'Deposit', finance ? 'Flag to finance before checkout.' : 'Check deposit collection with the desk.', 'act')
     if (/no deposit collected|deposit was never collected/i.test(text)) {
       fact.detail = `Deposit${amount ? ' of ' + amount : ''} not collected.${/card declined/i.test(text) ? ' Card declined.' : ''}`
     }
   } else if (type === 'compliance' && /passport|immigration/i.test(text)) {
     topic('passport', 'Passport reporting', 'Verify and complete outstanding scans and submissions.', 'act')
-  } else if (/\b(?:air[- ]?con(?:ditioning)?|compressor|HVAC)\b/i.test(text)) {
-    topic('ac', 'Air conditioning', 'Confirm repair and room availability with maintenance.', 'act')
+  } else if (/\b(?:air[- ]?con(?:ditioning)?|compressor|HVAC|AC)\b/i.test(text)) {
+    const unavailable = /(?:remains|marked) out of order/i.test(text)
+    topic('ac', unavailable ? 'Air conditioning · Out of order' : 'Air conditioning',
+      unavailable ? 'Keep out of service until maintenance confirms the repair.' : 'Confirm repair and room availability with maintenance.', 'act')
   } else if (/\bleak(?:ing)?\b/i.test(text)) {
     const near = text.match(/\bnear (?:room )?(\d+[a-z]?)\b/i)?.[1]
     topic('leak', near ? `Leak near room ${near}` : 'Water leak', 'Check the area and follow up with maintenance.', 'act')

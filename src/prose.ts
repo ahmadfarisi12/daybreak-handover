@@ -121,9 +121,12 @@ function classify(entry: Entry, input: string): Fact {
     const contents = [/护照|護照|passport/i.test(s) && 'passport', /现金|現金|\bcash\b/i.test(s) && 'cash'].filter(Boolean)
     let detail = stuck ? 'Safe access problem reported.' : excerpt
     if (stuck && contents.length && /锁在里面|inside|locked in|trapped/i.test(s)) detail = 'Safe will not open. Reported inside — ' + contents.join(' and ') + '.'
+    if (/重设密码也不行|reset (?:failed|did not work)/i.test(s)) detail += ' A code reset failed.'
     if (/退房|check[- ]?out/i.test(s) && /飞机|飛機|flight/i.test(s)) detail += ' The guest mentioned checkout and a flight.'
     const opened = /safe (?:was )?opened|保险箱已(?:经)?打开/i.test(s) && !/not|cannot|未|没有/i.test(s)
-    return issue('safe', 'Room safe', detail, 'Check access urgently with the guest and arrange authorised assistance.',
+    const title = stuck && contents.includes('passport') && /锁在里面|inside|locked in|trapped/i.test(s)
+      ? 'Passport locked in safe' : 'Room safe'
+    return issue('safe', title, detail, 'Contact the guest and arrange urgent help from maintenance or the safe provider.',
       'act', (done || opened) && !open && !uncertain && !stuck)
   }
   if (/\bno[- ]?show\b|未入住/i.test(s)) {
@@ -140,6 +143,8 @@ function classify(entry: Entry, input: string): Fact {
     if (/compressor/i.test(s) && /part needs to be ordered/i.test(s)) {
       detail = 'Maintenance reports a compressor fault. A part needs to be ordered.'
       if (/out of order/i.test(s)) detail += ' Room remains out of order.'
+      const moved = s.match(/guest.{0,60}still in (\d{2,4})\b/i)
+      if (moved) detail += ' The guest was reported in room ' + moved[1] + ' on ' + entry.day + '.'
     }
     return issue('ac', 'Air conditioning', detail, 'Confirm repair and room availability with maintenance.', 'act', closed)
   }
