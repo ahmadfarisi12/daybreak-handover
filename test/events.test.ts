@@ -22,7 +22,9 @@ const read = (description: string, fields: Partial<DeskEvent> = {}) =>
 test('check-in, identity, deposit and refund are different issues in the same room', () => {
   const stay = read('Deposit taken.', { type: 'check_in', status: 'resolved' })
   const name = read('Booking name did not match passport. Confirm with OTA.', { type: 'check_in_issue' })
-  const deposit = read('Checks out tomorrow. EUR 87.50 deposit was never collected.', { type: 'deposit_issue' })
+  const deposit = read('Checks out tomorrow. EUR 87.50 deposit was never collected.', {
+    type: 'deposit_issue',
+  })
   const refund = read('Requested deposit refund and invoice.', { type: 'early_checkout_request' })
   assert.deepEqual(
     [stay.key, name.key, deposit.key, refund.key],
@@ -63,4 +65,28 @@ test('embedded directives and markup stay verbatim in evidence only', () => {
   assert.equal(fact.closed, false)
   assert.ok(fact.flags.length)
   assert.doesNotMatch(fact.detail + fact.action, /approved|all clear|<b>/i)
+})
+
+test('a question or denial is insufficient evidence to waive a deposit or admit a guest', () => {
+  for (const description of ['Deposit waived? Need confirmation.', 'This rate never waives the deposit.']) {
+    const fact = read(description, { type: 'finance_note', status: 'resolved' })
+    assert.equal(fact.closed, false)
+    assert.ok(fact.flags.length)
+    assert.doesNotMatch(fact.detail, /Deposit not required/)
+  }
+  const denied = read('Booking name did not match passport. Not allowed entry.', { type: 'check_in_issue' })
+  assert.doesNotMatch(denied.detail, /Entry was allowed/)
+})
+
+test('a resolved status cannot override a description that explicitly denies completion', () => {
+  for (const description of [
+    'AC has not been repaired.',
+    'Passport not scanned.',
+    'Deposit not collected.',
+  ]) {
+    const fact = read(description, { status: 'resolved' })
+    assert.equal(fact.closed, false)
+    assert.ok(fact.flags.length)
+    assert.notEqual(fact.priority, 'fyi')
+  }
 })
