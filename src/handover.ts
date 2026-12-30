@@ -56,7 +56,9 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
       const due = new Date(Date.parse(entry.local + 'Z') + Number(rule[1]) * 3600000).toISOString()
       if (due.slice(0, 23) < end) {
         flags.push(
-          'Room ' + room + ' appears overdue using the logged check-in. Verify the stay and submission record.',
+          'Room ' +
+            room +
+            ' appears overdue using the logged check-in. Verify the stay and submission record.',
         )
         notes.push(
           'Room ' +
@@ -70,7 +72,9 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
       }
     }
     if (unknown.length)
-      flags.push('Check-in times not confirmed for ' + unknown.join(', ') + '. Verify deadlines individually.')
+      flags.push(
+        'Check-in times not confirmed for ' + unknown.join(', ') + '. Verify deadlines individually.',
+      )
   }
   const detail =
     !rule && thread.length > 1 && rooms.size
@@ -125,7 +129,9 @@ function summarise(thread: Observation[], start: string, end: string, arrivals: 
   const location = f.room ? 'Room ' + f.room + ' · ' : ''
   const label = location + f.title
   const overdue = flags.some((flag) => flag.includes('appears overdue'))
-  const action = overdue ? 'Check overdue reporting first. Verify and submit outstanding passports.' : f.action
+  const action = overdue
+    ? 'Check overdue reporting first. Verify and submit outstanding passports.'
+    : f.action
   const text = [label + ' — ' + detail, action && 'Next step — ' + action, ...flags].filter(Boolean).join(' ')
   return {
     rank: weight(f.key),
@@ -161,11 +167,11 @@ export function generate(feed: Feed) {
     rows.push({ event, local, fact: eventFact(event, local.slice(0, 10), local.slice(11, 19)) })
   }
   const eventDays = [...new Set(rows.map((r) => r.fact.day))].sort()
-  const prose = parseProse(proseText, morningDate, eventDays)
+  const prose = parseProse(proseText, morningDate, eventDays, hotel.timezone)
   warnings.push(...prose.warnings)
   for (const fact of prose.facts) {
-    const time = fact.time ?? '07:00'
-    const local = fact.day + 'T' + (time.length === 5 ? time + ':00' : time) + '.000'
+    const time = fact.time ?? '07:00:00'
+    const local = fact.day + 'T' + time + (time.includes('.') ? '' : '.000')
     if (local > end) continue
     if (ids.has(fact.id)) throw new InputError('Source id collision between event and log.')
     ids.add(fact.id)
