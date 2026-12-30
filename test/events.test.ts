@@ -3,17 +3,31 @@ import test from 'node:test'
 import { eventFact } from '../src/events.ts'
 import type { DeskEvent } from '../src/types.ts'
 
-const read = (description: string, fields: Partial<DeskEvent> = {}) => eventFact({
-  id: 'desk-1', timestamp: '2027-09-11T19:32:00Z',
-  type: 'maintenance', room: '44', guest: null, description, status: 'pending', ...fields,
-}, '2027-09-12', '03:32:00')
+const read = (description: string, fields: Partial<DeskEvent> = {}) =>
+  eventFact(
+    {
+      id: 'desk-1',
+      timestamp: '2027-09-11T19:32:00Z',
+      type: 'maintenance',
+      room: '44',
+      guest: null,
+      description,
+      status: 'pending',
+      ...fields,
+    },
+    '2027-09-12',
+    '03:32:00',
+  )
 
 test('check-in, identity, deposit and refund are different issues in the same room', () => {
   const stay = read('Deposit taken.', { type: 'check_in', status: 'resolved' })
   const name = read('Booking name did not match passport. Confirm with OTA.', { type: 'check_in_issue' })
   const deposit = read('Checks out tomorrow. EUR 87.50 deposit was never collected.', { type: 'deposit_issue' })
   const refund = read('Requested deposit refund and invoice.', { type: 'early_checkout_request' })
-  assert.deepEqual([stay.key, name.key, deposit.key, refund.key], ['stay:44', 'identity:44', 'deposit:44', 'checkout:44'])
+  assert.deepEqual(
+    [stay.key, name.key, deposit.key, refund.key],
+    ['stay:44', 'identity:44', 'deposit:44', 'checkout:44'],
+  )
   assert.match(deposit.detail, /EUR 87\.50/)
   assert.match(deposit.flags.join(' '), /2027-09-12 at 03:32/)
   assert.match(name.action!, /OTA/)

@@ -10,15 +10,20 @@ test('calendar validity is strict across leap years', () => {
 test('the clock follows the hotel offset, including fractional hours and a year boundary', () => {
   assert.equal(toLocal('2025-12-31T23:15:00Z', '+05:45'), '2026-01-01T05:00:00.000')
   assert.equal(toLocal('2026-01-01T08:00:00+08:00', '-03:30'), '2025-12-31T20:30:00.000')
-  for (const v of ['2026-05-30T07:00:00','2026-02-30T00:00:00Z','2026-05-30T24:00:00Z','2026-05-30T08:00:00+14:01']) {
+  for (const v of [
+    '2026-05-30T07:00:00',
+    '2026-02-30T00:00:00Z',
+    '2026-05-30T24:00:00Z',
+    '2026-05-30T08:00:00+14:01',
+  ]) {
     assert.throws(() => toLocal(v, '+08:00'), InputError)
   }
 })
 
 test('reject duplicate ids and incorrectly typed optional fields', () => {
-  const feed = {hotel:{id:'i',name:'A',timezone:'+00:00'},morningDate:'2026-05-30',proseText:''}
-  const e = {id:'a',type:'note',timestamp:'2026-05-30T06:00Z',status:'resolved',description:'ok'}
-  for (const events of [[e,e],[{...e,room:23}],[{...e,guest:false}],['row'],null]) {
-    assert.throws(()=>readFeed({...feed, events}),InputError)
+  const feed = { hotel: { id: 'i', name: 'A', timezone: '+00:00' }, morningDate: '2026-05-30', proseText: '' }
+  const e = { id: 'a', type: 'note', timestamp: '2026-05-30T06:00Z', status: 'resolved', description: 'ok' }
+  for (const events of [[e, e], [{ ...e, room: 23 }], [{ ...e, guest: false }], ['row'], null]) {
+    assert.throws(() => readFeed({ ...feed, events }), InputError)
   }
 })

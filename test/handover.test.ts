@@ -5,110 +5,121 @@ import { generate } from '../src/handover.ts'
 import { readFeed } from '../src/time.ts'
 
 const feed = readFeed({
-  ...JSON.parse(readFileSync('data/events.json','utf8')),
-  proseText: readFileSync('data/night-logs.md','utf8'),
-  morningDate:'2026-05-30',
+  ...JSON.parse(readFileSync('data/events.json', 'utf8')),
+  proseText: readFileSync('data/night-logs.md', 'utf8'),
+  morningDate: '2026-05-30',
 })
-const day = (n: number) => generate({...feed,morningDate:'2026-05-'+n})
-const find = (n:number, ref:string) => {
-  const item = day(n).items.find(i=>i.refs.includes(ref))
+const day = (n: number) => generate({ ...feed, morningDate: '2026-05-' + n })
+const find = (n: number, ref: string) => {
+  const item = day(n).items.find((i) => i.refs.includes(ref))
   assert.ok(item, ref)
   return item
 }
 
 test('a later note about an outstanding deposit preserves the amount and the earlier source', () => {
-  const deposit = find(29,'evt_0007')
-  assert.equal(deposit.state,'still_open')
-  assert.match(deposit.text,/SGD 100/)
-  assert.ok(deposit.refs.some(s=>s.startsWith('prose:')))
+  const deposit = find(29, 'evt_0007')
+  assert.equal(deposit.state, 'still_open')
+  assert.match(deposit.text, /SGD 100/)
+  assert.ok(deposit.refs.some((s) => s.startsWith('prose:')))
   assert.ok(!deposit.refs.includes('evt_0006'))
   assert.ok(!deposit.refs.includes('evt_0014'))
-  assert.match(find(30,'evt_0014').flags.join(' '),/Departure date unclear.*2026-05-30/)
+  assert.match(find(30, 'evt_0014').flags.join(' '), /Departure date unclear.*2026-05-30/)
 })
 
 test('the leak resolves on the 29th and stays closed on the 30th', () => {
-  assert.equal(find(28,'evt_0008').state,'still_open')
-  assert.equal(find(29,'evt_0008').state,'newly_resolved')
-  assert.equal(find(29,'evt_0008').refs.length,3)
-  assert.equal(find(30,'evt_0008').state,'resolved_earlier')
-  assert.equal(find(30,'evt_0008').priority,'fyi')
+  assert.equal(find(28, 'evt_0008').state, 'still_open')
+  assert.equal(find(29, 'evt_0008').state, 'newly_resolved')
+  assert.equal(find(29, 'evt_0008').refs.length, 3)
+  assert.equal(find(30, 'evt_0008').state, 'resolved_earlier')
+  assert.equal(find(30, 'evt_0008').priority, 'fyi')
 })
 
 test('a reported charge reconciles the no-show and a subsequent dispute reopens it', () => {
-  assert.equal(find(28,'evt_0010').state,'newly_resolved')
-  const dispute=find(29,'evt_0012')
+  assert.equal(find(28, 'evt_0010').state, 'newly_resolved')
+  const dispute = find(29, 'evt_0012')
   assert.ok(dispute.reopened)
-  assert.match(dispute.detail,/one night/i)
-  assert.match(dispute.text,/21:00/)
-  assert.equal(find(30,'evt_0010').state,'still_open')
+  assert.match(dispute.detail, /one night/i)
+  assert.match(dispute.text, /21:00/)
+  assert.equal(find(30, 'evt_0010').state, 'still_open')
 })
 
 test('29 May does not borrow repairs, backlogs or deadlines from 30 May', () => {
-  const early=day(29)
+  const early = day(29)
   assert.ok(!early.sources.evt_0014 && !early.sources.evt_0019 && !early.sources.evt_0018)
-  assert.doesNotMatch(JSON.stringify(early.items),/48 hours|48h|has arrived|back online/i)
-  const report=find(30,'evt_0019')
+  assert.doesNotMatch(JSON.stringify(early.items), /48 hours|48h|has arrived|back online/i)
+  const report = find(30, 'evt_0019')
   assert.ok(report.refs.includes('evt_0001'))
-  assert.match(report.text,/204.*2026-05-27 23:14/)
-  assert.match(report.flags.join(' '),/207, 210, 211/)
-  assert.equal(find(30,'evt_0018').state,'still_open')
+  assert.match(report.text, /204.*2026-05-27 23:14/)
+  assert.match(report.flags.join(' '), /207, 210, 211/)
+  assert.equal(find(30, 'evt_0018').state, 'still_open')
 })
 
 test('uncertain records retain warnings; financial proposals stay unapproved', () => {
-  const today=day(30)
-  assert.equal(today.items[0].room,'208')
-  assert.match(today.items[0].text,/passport.*cash/i)
-  assert.match(today.items[0].flags.join(' '),/departure/i)
-  assert.match(find(30,'evt_0024').flags.join(' '),/unconfirmed/i)
-  assert.ok(find(29,'evt_0015').flags.length)
-  assert.match(find(30,'evt_0023').action!,/hold/i)
-  assert.match(find(30,'evt_0025').action!,/do not collect/i)
-  assert.doesNotMatch(JSON.stringify(today.items),/SGD 1000|all clear/i)
-  assert.match(today.sources.evt_0026.text,/SGD 1000/)
+  const today = day(30)
+  assert.equal(today.items[0].room, '208')
+  assert.match(today.items[0].text, /passport.*cash/i)
+  assert.match(today.items[0].flags.join(' '), /departure/i)
+  assert.match(find(30, 'evt_0024').flags.join(' '), /unconfirmed/i)
+  assert.ok(find(29, 'evt_0015').flags.length)
+  assert.match(find(30, 'evt_0023').action!, /hold/i)
+  assert.match(find(30, 'evt_0025').action!, /do not collect/i)
+  assert.doesNotMatch(JSON.stringify(today.items), /SGD 1000|all clear/i)
+  assert.match(today.sources.evt_0026.text, /SGD 1000/)
 })
 
 test('every reference points to verbatim input; repeated and reordered events agree', () => {
-  for (const d of [29,30]) {
-    const result=day(d)
-    for(const item of result.items){
+  for (const d of [29, 30]) {
+    const result = day(d)
+    for (const item of result.items) {
       assert.ok(item.refs.length)
-      for(const id of item.refs){
-        const s=result.sources[id]
-        if(s.kind==='prose')assert.ok(feed.proseText.includes(s.text))
-        else assert.equal(s.text, feed.events.find(e=>e.id===id)?.description)
+      for (const id of item.refs) {
+        const s = result.sources[id]
+        if (s.kind === 'prose') assert.ok(feed.proseText.includes(s.text))
+        else assert.equal(s.text, feed.events.find((e) => e.id === id)?.description)
       }
     }
-    assert.deepEqual(result,generate({...feed,events:[...feed.events].reverse(),morningDate:result.morningDate}))
+    assert.deepEqual(
+      result,
+      generate({ ...feed, events: [...feed.events].reverse(), morningDate: result.morningDate }),
+    )
   }
 })
 
 test('hotel-local 07:00 is inclusive to the instant and a later event is not evidence', () => {
-  const events=['2026-05-29T15:00:00Z','2026-05-29T23:00:00Z','2026-05-29T23:00:00.001Z']
-    .map((timestamp,i)=>({...feed.events[1],timestamp,id:'time'+i}))
-  const result=generate({...feed,events,proseText:''})
-  assert.deepEqual(result.items[0].refs,['time0','time1'])
-  assert.equal(result.items[0].state,'new_tonight')
+  const events = ['2026-05-29T15:00:00Z', '2026-05-29T23:00:00Z', '2026-05-29T23:00:00.001Z'].map(
+    (timestamp, i) => ({ ...feed.events[1], timestamp, id: 'time' + i }),
+  )
+  const result = generate({ ...feed, events, proseText: '' })
+  assert.deepEqual(result.items[0].refs, ['time0', 'time1'])
+  assert.equal(result.items[0].state, 'new_tonight')
   assert.ok(!result.sources.time2)
 })
 
 test('partial passport submission cannot close unrelated cases', () => {
   const events = [
-    {...feed.events[2],id:'a',room:'533',timestamp:'2026-05-28T06:30:00+08:00'},
-    {...feed.events[2],id:'b',room:'444',timestamp:'2026-05-28T06:31:00+08:00'},
-    {...feed.events[2],id:'c',room:'533',status:'resolved',description:'Passport submitted.',timestamp:'2026-05-30T02:00:00+08:00'}
+    { ...feed.events[2], id: 'a', room: '533', timestamp: '2026-05-28T06:30:00+08:00' },
+    { ...feed.events[2], id: 'b', room: '444', timestamp: '2026-05-28T06:31:00+08:00' },
+    {
+      ...feed.events[2],
+      id: 'c',
+      room: '533',
+      status: 'resolved',
+      description: 'Passport submitted.',
+      timestamp: '2026-05-30T02:00:00+08:00',
+    },
   ]
-  const single = generate({...feed,events:[events[0],events[2]],proseText:''})
-  assert.equal(single.items[0].state,'newly_resolved')
-  const multi = generate({...feed,events,proseText:''})
-  assert.equal(multi.items[0].state,'still_open')
-  assert.match(multi.items[0].text,/444/)
+  const single = generate({ ...feed, events: [events[0], events[2]], proseText: '' })
+  assert.equal(single.items[0].state, 'newly_resolved')
+  const multi = generate({ ...feed, events, proseText: '' })
+  assert.equal(multi.items[0].state, 'still_open')
+  assert.match(multi.items[0].text, /444/)
   assert.ok(multi.items[0].flags.length)
 })
 
 test('a timed prose resolution after 07:00 is excluded until the following handover', () => {
   const proseText = '## Night of 2026-05-29\n- 23:20 Room 450 Wi-Fi dropping\n- 07:01 Room 450 Wi-Fi restored'
-  const result=generate({...feed,events:[],proseText})
-  assert.equal(result.items.length,1)
-  assert.equal(result.items[0].priority,'pending')
-  assert.deepEqual(Object.keys(result.sources),['prose:2'])
+  const result = generate({ ...feed, events: [], proseText })
+  assert.equal(result.items.length, 1)
+  assert.equal(result.items[0].priority, 'pending')
+  assert.deepEqual(Object.keys(result.sources), ['prose:2'])
 })

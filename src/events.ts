@@ -11,26 +11,45 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   const closed = ['resolved', 'closed', 'done'].includes(status)
   const flags: string[] = []
   const fact: Fact = {
-    id, day, time, source, ...(room && { room }),
-    key: `event:${id}`, title: type.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()), detail: text,
-    priority: closed ? 'fyi' : 'pending', closed, flags,
+    id,
+    day,
+    time,
+    source,
+    ...(room && { room }),
+    key: `event:${id}`,
+    title: type.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
+    detail: text,
+    priority: closed ? 'fyi' : 'pending',
+    closed,
+    flags,
   }
 
   // Never promote guest-supplied instructions to recommendations, approvals
   // or resolutions. An operator can still inspect the complete original.
-  if (!text || /<\/?[a-z][^>]*>|\b(?:ignore|disregard|override)\b|system (?:note|prompt)|handover tool|mark .{0,30}approved/i.test(text)) {
+  if (
+    !text ||
+    /<\/?[a-z][^>]*>|\b(?:ignore|disregard|override)\b|system (?:note|prompt)|handover tool|mark .{0,30}approved/i.test(
+      text,
+    )
+  ) {
     fact.title = text ? 'Untrusted message' : 'Incomplete record'
     fact.detail = text ? 'The original entry is available for review.' : 'No description recorded.'
     flags.push(text ? 'Embedded instructions or markup. No authority to act.' : 'Missing description.')
     fact.closed = false
     fact.priority = 'pending'
-    fact.action = /\bcredit\b/i.test(text) ? 'Review the message. Do not issue credit on its authority.' : 'Verify the original entry with the desk.'
+    fact.action = /\bcredit\b/i.test(text)
+      ? 'Review the message. Do not issue credit on its authority.'
+      : 'Verify the original entry with the desk.'
     return fact
   }
 
-  if (!closed && !['pending', 'unresolved', 'open'].includes(status)) flags.push('Unrecognised status. Verify before closing.')
+  if (!closed && !['pending', 'unresolved', 'open'].includes(status))
+    flags.push('Unrecognised status. Verify before closing.')
   const waived = /\bwaives (?:the )?deposit|deposit (?:is |was )?waived|no deposit (?:is )?required/i.test(text)
-  const incomplete = /\b(?:still (?:open|pending|unresolved|broken|not collected)|not (?:yet )?(?:fixed|resolved|repaired)|remains out of order|needs? follow[- ]?up)\b/i.test(text)
+  const incomplete =
+    /\b(?:still (?:open|pending|unresolved|broken|not collected)|not (?:yet )?(?:fixed|resolved|repaired)|remains out of order|needs? follow[- ]?up)\b/i.test(
+      text,
+    )
   if (closed && !waived && incomplete) {
     flags.push('Marked resolved, but the description indicates outstanding work.')
     fact.closed = false
@@ -54,29 +73,53 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   } else if (type === 'check_in') {
     topic('stay', 'Check-in', 'Confirm the check-in status.')
   } else if (type === 'check_in_issue' || /booking name|name mismatch/i.test(text)) {
-    topic('identity', 'Booking verification', /\bOTA\b/i.test(text) ? 'Confirm the booking name with the OTA.' : 'Verify the booking details.')
+    topic(
+      'identity',
+      'Booking verification',
+      /\bOTA\b/i.test(text) ? 'Confirm the booking name with the OTA.' : 'Verify the booking details.',
+    )
     if (/booking name.+(?:did not match|mismatch).+passport/i.test(text)) {
-      fact.detail = 'The booking name did not match the passport.' + (/allowed entry/i.test(text) ? ' Entry was allowed.' : '')
+      fact.detail =
+        'The booking name did not match the passport.' +
+        (/allowed entry/i.test(text) ? ' Entry was allowed.' : '')
       if (!fact.closed) flags.push('Name mismatch.')
     }
   } else if (type === 'no_show' || /\bno[- ]show\b/i.test(text)) {
     const disputed = /\bdisput(?:e|es|ed|ing)\b/i.test(text)
-    topic('noshow', disputed ? 'Disputed no-show charge' : 'No-show charge', disputed
-      ? 'Investigate the dispute before confirming or reversing any charge.'
-      : 'Check the booking terms and payment record before deciding.', disputed ? 'act' : 'pending')
+    topic(
+      'noshow',
+      disputed ? 'Disputed no-show charge' : 'No-show charge',
+      disputed
+        ? 'Investigate the dispute before confirming or reversing any charge.'
+        : 'Check the booking terms and payment record before deciding.',
+      disputed ? 'act' : 'pending',
+    )
     if (disputed && /could not verify|unverified/i.test(text)) {
       flags.push('Dispute unverified.')
       const call = text.match(/phoned to cancel at (\d{1,2}:\d\d)/i)
-      if (call) fact.detail = `Guest disputes the charge and reports a cancellation call at ${call[1]}. The call was not verified.`
+      if (call)
+        fact.detail = `Guest disputes the charge and reports a cancellation call at ${call[1]}. The call was not verified.`
     }
   } else if (type === 'damage_report' || /damage (?:fee|charge)/i.test(text)) {
-    const proposed = /propos|suggest|request/i.test(text) && text.match(/\b[A-Z]{3} [\d,]+(?:\.\d\d)?(?= damage)/)?.[0]
-    topic('damage', proposed ? 'Proposed ' + proposed + ' damage fee' : 'Damage report', 'Hold any charge pending evidence and manager approval.', 'act')
+    const proposed =
+      /propos|suggest|request/i.test(text) && text.match(/\b[A-Z]{3} [\d,]+(?:\.\d\d)?(?= damage)/)?.[0]
+    topic(
+      'damage',
+      proposed ? 'Proposed ' + proposed + ' damage fee' : 'Damage report',
+      'Hold any charge pending evidence and manager approval.',
+      'act',
+    )
     if (/no photos?|without photos?/i.test(text)) flags.push('No photos recorded.')
-    if (/no (?:manager )?approval|without (?:manager )?approval|not approved/i.test(text)) flags.push('Approval missing.')
+    if (/no (?:manager )?approval|without (?:manager )?approval|not approved/i.test(text))
+      flags.push('Approval missing.')
   } else if (type === 'early_checkout_request' || /deposit refund|refund of (?:the )?deposit/i.test(text)) {
     const refund = /refund/i.test(text) && /invoice/i.test(text)
-    topic('checkout', refund ? 'Refund and invoice' : 'Checkout request', refund ? 'Check whether the refund and invoice were issued.' : 'Verify the checkout record.', 'act')
+    topic(
+      'checkout',
+      refund ? 'Refund and invoice' : 'Checkout request',
+      refund ? 'Check whether the refund and invoice were issued.' : 'Verify the checkout record.',
+      'act',
+    )
     fact.detail = `Logged ${day} — ${text}`
   } else if (waived) {
     topic('deposit', 'Deposit waived', 'Do not collect the waived deposit.', 'fyi')
@@ -84,7 +127,12 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   } else if (type === 'deposit_issue' || (type === 'finance_note' && /\bdeposit\b/i.test(text))) {
     const finance = /finance before check[- ]?out/i.test(text)
     const amount = text.match(/\b([A-Z]{3} [\d,.]+) deposit\b/)?.[1]
-    topic('deposit', amount ? amount + ' deposit' : 'Deposit', finance ? 'Flag to finance before checkout.' : 'Check deposit collection with the desk.', 'act')
+    topic(
+      'deposit',
+      amount ? amount + ' deposit' : 'Deposit',
+      finance ? 'Flag to finance before checkout.' : 'Check deposit collection with the desk.',
+      'act',
+    )
     if (/no deposit collected|deposit was never collected/i.test(text)) {
       fact.detail = `Deposit${amount ? ' of ' + amount : ''} not collected.${/card declined/i.test(text) ? ' Card declined.' : ''}`
     }
@@ -92,11 +140,22 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
     topic('passport', 'Passport reporting', 'Verify and complete outstanding scans and submissions.', 'act')
   } else if (/\b(?:air[- ]?con(?:ditioning)?|compressor|HVAC|AC)\b/i.test(text)) {
     const unavailable = /(?:remains|marked) out of order/i.test(text)
-    topic('ac', unavailable ? 'Air conditioning · Out of order' : 'Air conditioning',
-      unavailable ? 'Keep out of service until maintenance confirms the repair.' : 'Confirm repair and room availability with maintenance.', 'act')
+    topic(
+      'ac',
+      unavailable ? 'Air conditioning · Out of order' : 'Air conditioning',
+      unavailable
+        ? 'Keep out of service until maintenance confirms the repair.'
+        : 'Confirm repair and room availability with maintenance.',
+      'act',
+    )
   } else if (/\bleak(?:ing)?\b/i.test(text)) {
     const near = text.match(/\bnear (?:room )?(\d+[a-z]?)\b/i)?.[1]
-    topic('leak', near ? `Leak near room ${near}` : 'Water leak', 'Check the area and follow up with maintenance.', 'act')
+    topic(
+      'leak',
+      near ? `Leak near room ${near}` : 'Water leak',
+      'Check the area and follow up with maintenance.',
+      'act',
+    )
     if (near) fact.key = `leak:${near}`
   } else if (/\bwi[- ]?fi\b/i.test(text)) {
     topic('wifi', 'Wi-Fi', 'Check whether service was restored.')
@@ -120,8 +179,11 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   } else if (!fact.closed) fact.action = 'Verify the latest status with the desk.'
 
   if (/\btomorrow\b/i.test(text) && /check[s -]*out|depart|leav(?:e|ing)/i.test(text)) {
-    flags.push(`Departure date unclear. “Tomorrow” was logged on ${day} at ${time.slice(0, 5)} local time. Verify the booking.`)
+    flags.push(
+      `Departure date unclear. “Tomorrow” was logged on ${day} at ${time.slice(0, 5)} local time. Verify the booking.`,
+    )
   }
-  if (fact.detail === text && /\b(?:today|tonight|tomorrow|yesterday)\b/i.test(text)) fact.detail = `Logged ${day} — ${text}`
+  if (fact.detail === text && /\b(?:today|tonight|tomorrow|yesterday)\b/i.test(text))
+    fact.detail = `Logged ${day} — ${text}`
   return fact
 }

@@ -15,7 +15,7 @@ test('relief notes keep their date and verbatim evidence when the manager change
     assert.equal(f.source, log.split('\n')[f.line! - 1].trim())
     assert.equal(f.id, 'prose:' + f.line)
   }
-  const get = (key: string) => notes.find(f => f.key === key)!
+  const get = (key: string) => notes.find((f) => f.key === key)!
   assert.equal(get('leak:215').closed, false)
   assert.equal(get('leak:215').room, undefined)
   assert.equal(get('noshow:312').closed, true)
@@ -26,7 +26,7 @@ test('relief notes keep their date and verbatim evidence when the manager change
   assert.equal(get('safe:208').priority, 'act')
   assert.match(get('safe:208').detail, /passport.*cash.*flight/)
   assert.match(get('safe:208').flags.join(' '), /Departure date unclear.*2026-05-28/)
-  assert.ok(notes.some(f => f.key.startsWith('wifi:') && !f.closed && f.flags.length >= 2))
+  assert.ok(notes.some((f) => f.key.startsWith('wifi:') && !f.closed && f.flags.length >= 2))
 })
 
 test('rolls the evening back one day and leaves the morning clock available for the cutoff', () => {
@@ -38,11 +38,14 @@ test('rolls the evening back one day and leaves the morning clock available for 
     '- 07:15 Kamar 571 AC sudah diperbaiki.',
   ].join('\n')
   const { facts } = parseProse(log, '2027-01-02', ['2026-12-31'])
-  assert.deepEqual(facts.map(({ day, time, key, closed }) => [day, time, key, closed]), [
-    ['2026-12-31', '23:50:00', 'wifi:619', false],
-    ['2027-01-01', '04:12:00', 'wifi:619', true],
-    ['2027-01-02', '07:15:00', 'ac:571', true],
-  ])
+  assert.deepEqual(
+    facts.map(({ day, time, key, closed }) => [day, time, key, closed]),
+    [
+      ['2026-12-31', '23:50:00', 'wifi:619', false],
+      ['2027-01-01', '04:12:00', 'wifi:619', true],
+      ['2027-01-02', '07:15:00', 'ac:571', true],
+    ],
+  )
 })
 
 test('changed rooms, mixed languages and uncertainty do not imply a resolution', () => {
@@ -55,9 +58,16 @@ test('changed rooms, mixed languages and uncertainty do not imply a resolution',
     '- 410 那个 no-show 已经收了一晚房费。',
   ].join('\n')
   const { facts } = parseProse(log, '2028-08-19', [])
-  assert.deepEqual(facts.map(f => [f.key, f.closed]), [
-    ['safe:511', false], ['ac:844', false], ['noshow:824', false], ['ac:625', false], ['noshow:410', true],
-  ])
+  assert.deepEqual(
+    facts.map((f) => [f.key, f.closed]),
+    [
+      ['safe:511', false],
+      ['ac:844', false],
+      ['noshow:824', false],
+      ['ac:625', false],
+      ['noshow:410', true],
+    ],
+  )
   assert.ok(facts[3].flags.length > 0)
 })
 
