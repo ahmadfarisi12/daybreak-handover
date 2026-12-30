@@ -1,3 +1,14 @@
+import {
+  departure,
+  directive,
+  explicitRepair,
+  forMatching,
+  maintenanceTopic,
+  nearRoom,
+  proposedWork,
+  relativeDay,
+  roomIn,
+} from './language.ts'
 import type { Fact, Priority } from '../domain/model.ts'
 import {
   depositOutcome,
@@ -10,39 +21,25 @@ import {
 
 type Entry = Pick<Fact, 'id' | 'day' | 'time' | 'source' | 'line'>
 
-function roomIn(s: string) {
-  return (
-    s.match(/(?:\b(?:room|rm\.?|kamar)\s*#?\s*|^#?)([a-z]?\d{1,4}[a-z]?)\b(?!:\d)/i)?.[1] ??
-    s
-      .match(/(?:\b(?:in|near|noticed|outside)\s+|房间\s*)(\d{2,4})\b|\b(\d{2,4})\s*(?:房|室)/i)
-      ?.slice(1)
-      .find(Boolean)
-  )
-}
-
 function assessOutcome(s: string, day: string) {
   const flags: string[] = []
   // "Will be fixed" and "may be charged" describe intentions, not outcomes.
   const proposed =
-    /\b(?:will|would|may|might|should|could|to be|planned|proposed|scheduled|if)\b.{0,50}\b(?:resolved|repaired|fixed|restored|charged|collected|paid|settled|received|taken|applied|submitted|filed)\b|计划|打算|将要|akan diperbaiki/i.test(
+    /\b(?:will|would|may|might|should|could|to be|planned|proposed|scheduled|if)\b.{0,50}\b(?:resolved|repaired|fixed|restored|charged|collected|paid|settled|received|taken|applied|submitted|filed)\b/i.test(
       s,
     )
   const uncertain =
-    proposed || /\b(?:assumed?|probably|guess|maybe|unverified|apparently)\b|[?？]|可能|好像/i.test(s)
+    proposed ||
+    proposedWork(s) ||
+    /\b(?:assumed?|probably|guess|maybe|unverified|apparently)\b|[?？]/i.test(s)
   const open = hasOutstandingWork(s)
-  const done =
-    /\b(?:resolved|repaired|fixed|restored|working again|back to normal)\b|已(?:经)?(?:解决|修好|恢复)|sudah diperbaiki/i.test(
-      s,
-    )
+  const done = explicitRepair(s)
   const closed = done && !open && !uncertain
   if (uncertain) flags.push('Outcome unconfirmed.')
   if (done && open && !negatedCompletion.test(s)) {
     flags.push('Conflicting status. Confirm the outcome before closing.')
   }
-  if (
-    /tomorrow|明天|次日|besok/i.test(s) &&
-    /check[s -]*out|depart|leav(?:e|ing)|flight|退房|飞机/i.test(s)
-  ) {
+  if (relativeDay.test(s) && departure.test(s)) {
     flags.push('Departure date unclear in the log for ' + day + '. Verify the booking and current status.')
   }
 
@@ -61,7 +58,10 @@ function safeReport(s: string, excerpt: string) {
   if (/重设密码也不行|reset (?:failed|did not work)/i.test(s)) detail += ' A code reset failed.'
   if (/退房|check[- ]?out/i.test(s) && /飞机|飛機|flight/i.test(s))
     detail += ' The guest mentioned checkout and a flight.'
-  const opened = /safe (?:was )?opened|保险箱已(?:经)?打开/i.test(s) && !/not|cannot|未|没有/i.test(s)
+  const opened =
+    /safe (?:was )?opened|保险箱已(?:经)?打开|금고를? 열어 드렸|เปิดตู้เซฟได้แล้ว|se abrió la caja|金庫が開きました|brankas (?:sudah|berhasil) dibuka/i.test(
+      s,
+    ) && !/not|cannot|未|没有/i.test(s)
   const title = lockedInside && contents.includes('passport') ? 'Passport locked in safe' : 'Room safe'
 
   return { title, detail, opened, stuck }
@@ -95,7 +95,7 @@ function airConditioningReport(s: string, day: string, excerpt: string) {
 // Each note belongs to at most one known issue. A missing location
 // must never close another room's case.
 export function classify(entry: Entry, input: string): Fact {
-  const s = input.replace(/\s+/g, ' ')
+  const s = forMatching(input)
   const room = roomIn(s)
   const review = (flags: string[]): Fact => ({
     ...entry,
@@ -108,10 +108,15 @@ export function classify(entry: Entry, input: string): Fact {
     detail: 'See the original log entry.',
     action: 'Verify the details with the desk.',
   })
-  if (embeddedInstruction.test(s)) return review(['Embedded instructions or markup. No authority to act.'])
+  if (embeddedInstruction.test(s) || directive.test(s))
+    return review(['Embedded instructions or markup. No authority to act.'])
 
   const { flags, open, done, closed, uncertain } = assessOutcome(s, entry.day)
-  const excerpt = 'Log for ' + entry.day + ' — ' + s
+  const equipment = maintenanceTopic(s)
+  if (equipment === 'multiple')
+    return review([...flags, 'Multiple issues in one entry. Check each outcome separately.'])
+
+  const excerpt = 'Log for ' + entry.day + ' — ' + input.replace(/\s+/g, ' ')
 
   function issue(
     topic: string,
@@ -121,6 +126,10 @@ export function classify(entry: Entry, input: string): Fact {
     priority: Priority = 'pending',
     complete = false,
   ): Fact {
+    if (!room && topic !== 'passport' && topic !== 'coffee') {
+      flags.push('Room unknown.')
+      complete = false
+    }
     const key = topic === 'passport' ? topic : topic + ':' + (room || entry.id)
     return {
       ...entry,
@@ -135,7 +144,7 @@ export function classify(entry: Entry, input: string): Fact {
     }
   }
 
-  if (/保险箱|保險箱|\b(?:room safe|safe (?:is |won|stuck|locked|cannot|jammed|opened)|brankas)\b/i.test(s)) {
+  if (equipment === 'safe') {
     const { title, detail, opened, stuck } = safeReport(s, excerpt)
     return issue(
       'safe',
@@ -158,7 +167,7 @@ export function classify(entry: Entry, input: string): Fact {
       charged,
     )
   }
-  if (/\b(?:air[- ]?con(?:dition(?:ing|er)?)?|compressor|HVAC|AC)\b|空调|空調/i.test(s)) {
+  if (equipment === 'ac') {
     return issue(
       'ac',
       'Air conditioning',
@@ -168,8 +177,8 @@ export function classify(entry: Entry, input: string): Fact {
       closed,
     )
   }
-  if (/\bleak(?:ing)?\b|漏水|bocor/i.test(s)) {
-    const near = !!room && /\b(?:near|outside|by room)\b|附近/i.test(s)
+  if (equipment === 'leak') {
+    const near = !!room && nearRoom.test(s)
     const detail =
       /got worse/i.test(s) && /still not fixed/i.test(s)
         ? 'The leak worsened and was still unresolved at shift end.'
@@ -184,8 +193,7 @@ export function classify(entry: Entry, input: string): Fact {
     )
     return near ? { ...leak, room: undefined } : leak
   }
-  if (/\bwi[- ]?fi\b|无线网|internet connection/i.test(s)) {
-    if (!room) flags.push('Room unknown.')
+  if (equipment === 'wifi') {
     const detail =
       /kept dropping/i.test(s) && uncertain ? 'Intermittent Wi-Fi reported. No confirmed fix.' : excerpt
     return issue('wifi', 'Wi-Fi', detail, 'Check whether service was restored.', 'pending', closed)
@@ -261,6 +269,13 @@ export function classify(entry: Entry, input: string): Fact {
       'pending',
       closed,
     )
+  }
+  if (room && /มีปัญหา|ada masalah|hay un problema|có vấn đề|有问题|問題があります/i.test(s)) {
+    return {
+      ...review([...flags, 'Type of problem missing.']),
+      title: 'Room issue',
+      detail: 'Staff reported a problem. Verify the details before assigning it.',
+    }
   }
   return review([...flags, 'Unclassified entry. Check the original wording.'])
 }
