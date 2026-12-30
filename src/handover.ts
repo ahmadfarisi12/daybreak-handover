@@ -38,7 +38,8 @@ function reporting(thread: Observation[], arrivals: Map<string, Observation[]>, 
   if (rule) {
     const unknown: string[] = []
     for (const room of rooms) {
-      const candidates = (arrivals.get(room) ?? []).filter(a => a.local <= thread.at(-1)!.local)
+      const firstMention = thread.find(t => t.fact.room === room || t.fact.source.split(/\D+/).includes(room))
+      const candidates = (arrivals.get(room) ?? []).filter(a => a.local <= firstMention!.local)
       if (candidates.length !== 1) { unknown.push(room); continue }
       const entry = candidates[0]
       extra.push(entry)
@@ -86,6 +87,13 @@ function summarise(thread: Observation[], start: string, end: string, arrivals: 
   if (f.key.startsWith('noshow:') && reopened) {
     const priorCharge = thread.slice(0,-1).findLast(t => t.fact.closed)
     if (priorCharge) detail = priorCharge.fact.detail + ' ' + detail
+  }
+  if (f.key.startsWith('deposit:') && !f.closed && !/\b[A-Z]{3} \d/.test(detail)) {
+    // A follow-up like “still no deposit” updates the status, not the amount.
+    // Attribute the amount to the earlier entry and stop at a settled case.
+    const previousNotes = thread.slice(thread.findLastIndex(t => t.fact.closed) + 1, -1)
+    const priced = previousNotes.findLast(t => /\b[A-Z]{3} \d/.test(t.fact.detail))
+    if (priced) detail += ' Earlier record (' + priced.fact.day + ') — ' + priced.fact.detail
   }
   if (f.key.startsWith('stay:') && !f.closed) {
     const booking = thread.find(t => t.event?.type === 'check_in')
