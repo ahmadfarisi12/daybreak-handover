@@ -183,6 +183,33 @@ test('hotel-local 07:00 is inclusive to the instant and a later event is not evi
   assert.ok(!result.sources.time2)
 })
 
+test('conflicting simultaneous reports stay open regardless of ID order until a later confirmation', () => {
+  const original = feed.events[1]
+  const timestamp = '2026-05-30T01:30:00+08:00'
+  for (const [openId, closedId] of [
+    ['a', 'b'],
+    ['b', 'a'],
+  ]) {
+    const fault = { ...original, timestamp, id: openId, description: 'AC still broken.' }
+    const repair = { ...fault, id: closedId, status: 'resolved', description: 'AC fixed.' }
+    const input = { ...feed, events: [original, fault, repair], proseText: '' }
+    const report = generate(input)
+    const [item] = report.items
+    assert.equal(item.state, 'still_open')
+    assert.equal(item.priority, 'act')
+    assert.equal(item.reopened, false)
+    assert.match(item.flags.join(' '), /conflicting/i)
+    assert.deepEqual(item.refs, [original.id, 'a', 'b'])
+    assert.equal(report.sources[closedId].text, 'AC fixed.')
+    assert.equal(report.sources[openId].text, 'AC still broken.')
+    input.events.push({ ...repair, id: 'confirmed', timestamp: '2026-05-30T02:00:00+08:00' })
+    const [later] = generate(input).items
+    assert.equal(later.state, 'newly_resolved')
+    assert.equal(later.flags.length, 0)
+    assert.equal(later.refs.length, 4)
+  }
+})
+
 test('partial passport submission cannot close unrelated cases', () => {
   const events = [
     { ...feed.events[2], id: 'a', room: '533', timestamp: '2026-05-28T06:30:00+08:00' },
