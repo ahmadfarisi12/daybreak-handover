@@ -72,7 +72,7 @@ async function load() {
 }
 
 function detail(item, target) {
-  const {room, title, state, priority, updated, flags, refs} = item
+  const {room, title, state, priority, flags, refs} = item
   target.replaceChildren()
   const head = el('div','detailHead')
   const category = el('div','eyebrow ' + priority,priorities[priority])
@@ -103,7 +103,7 @@ function detail(item, target) {
     article.append(meta)
     if (source.guest || source.room) article.append(el('p','who',
       [source.room && 'Room ' + source.room,source.guest].filter(Boolean).join(' · ')))
-    const excerpt=el('blockquote','',source.text)
+    const excerpt=el('blockquote','',source.text || '(Empty description)')
     excerpt.dir='auto'
     article.append(excerpt)
     sourceList.append(article)
@@ -118,13 +118,14 @@ function queueRow(item) {
   const heading = el('div','rowTitle')
   if (item.room) heading.append(el('span','room','Room ' + item.room))
   heading.append(el('strong','',item.title))
+  if (item.reopened) heading.append(el('span','room','Reopened'))
   if (item.flags.length) {
     const warning=el('span','mark','!')
     warning.setAttribute('aria-label','Flagged for review')
     heading.append(warning)
   }
   const right = el('div','rowState')
-  right.append(el('span','state ' + item.state, item.reopened ? 'Reopened' : stateText[item.state]))
+  right.append(el('span','state ' + item.state, stateText[item.state]))
   right.append(el('span','when','Updated ' + dateLabel(item.updated)))
   const copy=el('div','copy')
   copy.append(heading,el('p','',item.action || item.detail))

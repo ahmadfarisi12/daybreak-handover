@@ -70,11 +70,14 @@ export function readFeed(data: unknown): Feed {
     ids.add(id)
     const timestamp = str(v.timestamp, field + 'timestamp')
     toLocal(timestamp, hotel.timezone)
+    if (typeof v.description !== 'string' || v.description.length > 12000) {
+      throw new InputError(field + 'description must be a string of at most 12000 characters.')
+    }
     return {
       id, timestamp,
       room: optional(v.room, field + 'room'), guest: optional(v.guest, field + 'guest'),
       type: str(v.type, field + 'type'), status: str(v.status, field + 'status'),
-      description: str(v.description, field + 'description', 12000)
+      description: v.description
     }
   })
   return { hotel, morningDate, events, proseText: body.proseText }

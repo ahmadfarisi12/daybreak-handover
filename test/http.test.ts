@@ -70,6 +70,18 @@ test('a valid empty feed returns a warning', async t => {
   assert.match(report.warnings.join(' '), /verify the feed/i)
 })
 
+test('an empty description is flagged, an incorrectly typed description is invalid', async t => {
+  const {post} = await serve(t)
+  const note = {id:'blank', timestamp:'2026-05-30T01:00:00+08:00',type:'note',status:'resolved'}
+  const incomplete = await post({...empty,events:[{...note,description:''}]})
+  assert.equal(incomplete.status,200)
+  const report = await incomplete.json()
+  assert.ok(report.items[0].flags.length)
+  assert.equal(report.sources.blank.text,'')
+  const invalid = await post({...empty,events:[{...note,description:42}]})
+  assert.equal(invalid.status,400)
+})
+
 test('generator failure returns a traceable 500, never an empty success', async t => {
   const { post, logs } = await serve(t, () => { throw new Error('private detail') })
   const response = await post(empty)
