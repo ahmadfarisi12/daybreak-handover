@@ -1,5 +1,11 @@
 import type { Fact, Priority } from '../domain/model.ts'
-import { depositWaiver, embeddedInstruction, negatedCompletion, refundRequest } from './signals.ts'
+import {
+  depositWaiver,
+  embeddedInstruction,
+  hasOutstandingWork,
+  negatedCompletion,
+  refundRequest,
+} from './signals.ts'
 
 type Entry = Pick<Fact, 'id' | 'day' | 'time' | 'source' | 'line'>
 
@@ -37,17 +43,14 @@ export function classify(entry: Entry, input: string): Fact {
     )
   const uncertain =
     proposed || /\b(?:assumed?|probably|guess|maybe|unverified|apparently)\b|[?？]|可能|好像/i.test(s)
-  const negated = negatedCompletion.test(s)
-  const open =
-    negated ||
-    /still (?:not|broken|open|pending|leaking)|unresolved|out of order|未解决|没有修好|尚未|belum/i.test(s)
+  const open = hasOutstandingWork(s)
   const done =
     /\b(?:resolved|repaired|fixed|restored|working again|back to normal)\b|已(?:经)?(?:解决|修好|恢复)|sudah diperbaiki/i.test(
       s,
     )
   const closed = done && !open && !uncertain
   if (uncertain) flags.push('Outcome unconfirmed.')
-  if (done && open && !negated) {
+  if (done && open && !negatedCompletion.test(s)) {
     flags.push('Conflicting status. Confirm the outcome before closing.')
   }
   if (

@@ -34,6 +34,30 @@ test('the leak resolves on the 29th and stays closed on the 30th', () => {
   assert.equal(find(30, 'evt_0008').priority, 'fyi')
 })
 
+test('a repair followed by an explicit recurrence stays actionable in both input formats', () => {
+  const leak = feed.events.find((e) => e.id === 'evt_0008')!
+  const description = 'Leak near room 215 was repaired but is leaking again.'
+  const update = {
+    ...leak,
+    description,
+    id: 'repair',
+    status: 'resolved',
+    timestamp: '2026-05-30T01:15+08:00',
+  }
+  for (const input of [
+    { events: [leak, update], proseText: '' },
+    { events: [leak], proseText: '## Night of 2026-05-29\n- ' + description },
+  ]) {
+    const { items, sources } = generate({ ...feed, ...input })
+    assert.equal(items.length, 1)
+    assert.equal(items[0].state, 'still_open')
+    assert.equal(items[0].priority, 'act')
+    assert.ok(items[0].flags.length)
+    assert.equal(items[0].refs.length, 2)
+    assert.ok(sources[items[0].refs[1]].text.includes(description))
+  }
+})
+
 test('a confirmation of an earlier repair is not a new resolution', () => {
   const original = feed.events[1]
   const repair = { ...original, id: 'repair', status: 'resolved', description: 'Aircon repaired.' }
