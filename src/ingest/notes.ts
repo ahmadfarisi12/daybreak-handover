@@ -10,33 +10,18 @@ import {
 
 type Entry = Pick<Fact, 'id' | 'day' | 'time' | 'source' | 'line'>
 
-// Conservative phrase rules. A missing room must never close someone else's
-// issue. Unclassified content remains visible via its original source.
-export function classify(entry: Entry, input: string): Fact {
-  const s = input.replace(/\s+/g, ' ')
-  const flags: string[] = []
-  const room =
+function roomIn(s: string) {
+  return (
     s.match(/(?:\b(?:room|rm\.?|kamar)\s*#?\s*|^#?)([a-z]?\d{1,4}[a-z]?)\b(?!:\d)/i)?.[1] ??
     s
       .match(/(?:\b(?:in|near|noticed|outside)\s+|房间\s*)(\d{2,4})\b|\b(\d{2,4})\s*(?:房|室)/i)
       ?.slice(1)
       .find(Boolean)
-  const fact: Fact = {
-    ...entry,
-    flags,
-    ...(room && { room }),
-    key: entry.id,
-    closed: false,
-    priority: 'pending',
-    title: 'Review staff note',
-    detail: 'See the original log entry.',
-    action: 'Verify the details with the desk.',
-  }
-  if (embeddedInstruction.test(s)) {
-    flags.push('Embedded instructions or markup. No authority to act.')
-    return fact
-  }
+  )
+}
 
+function assessOutcome(s: string, day: string) {
+  const flags: string[] = []
   // "Will be fixed" and "may be charged" describe intentions, not outcomes.
   const proposed =
     /\b(?:will|would|may|might|should|could|to be|planned|proposed|scheduled|if)\b.{0,50}\b(?:resolved|repaired|fixed|restored|charged|collected|paid|settled|received|taken|applied|submitted|filed)\b|计划|打算|将要|akan diperbaiki/i.test(
@@ -58,10 +43,75 @@ export function classify(entry: Entry, input: string): Fact {
     /tomorrow|明天|次日|besok/i.test(s) &&
     /check[s -]*out|depart|leav(?:e|ing)|flight|退房|飞机/i.test(s)
   ) {
-    flags.push(
-      'Departure date unclear in the log for ' + entry.day + '. Verify the booking and current status.',
-    )
+    flags.push('Departure date unclear in the log for ' + day + '. Verify the booking and current status.')
   }
+
+  return { flags, open, done, closed, uncertain }
+}
+
+function safeReport(s: string, excerpt: string) {
+  const stuck = /打不开|打不開|won.t open|jammed|stuck|cannot open|无法打开|锁在|tidak bisa dibuka/i.test(s)
+  const contents = /\b(?:no|not|without|never|empty|nothing)\b|没有|沒有/i.test(s)
+    ? []
+    : [/护照|護照|passport/i.test(s) && 'passport', /现金|現金|\bcash\b/i.test(s) && 'cash'].filter(Boolean)
+  let detail = stuck ? 'Safe access problem reported.' : excerpt
+  const lockedInside = stuck && /锁在里面|inside|locked in|trapped/i.test(s)
+  if (lockedInside && contents.length)
+    detail = 'Safe will not open. Reported inside — ' + contents.join(' and ') + '.'
+  if (/重设密码也不行|reset (?:failed|did not work)/i.test(s)) detail += ' A code reset failed.'
+  if (/退房|check[- ]?out/i.test(s) && /飞机|飛機|flight/i.test(s))
+    detail += ' The guest mentioned checkout and a flight.'
+  const opened = /safe (?:was )?opened|保险箱已(?:经)?打开/i.test(s) && !/not|cannot|未|没有/i.test(s)
+  const title = lockedInside && contents.includes('passport') ? 'Passport locked in safe' : 'Room safe'
+
+  return { title, detail, opened, stuck }
+}
+
+function noShowReport(s: string, excerpt: string, uncertain: boolean) {
+  const paid =
+    /收了|已(?:经)?(?:收取|扣款|扣费)|扣了|\bcharged\b|charge (?:was )?applied|fee collected/i.test(s)
+  const dispute = /disput|challeng|有异议|投诉/i.test(s)
+  const reversal = /revers(?:ed|al)|refund|撤销|退款/i.test(s)
+  const applied = paid && !reversal && !uncertain && !/未收|没收|didn.t|not .*charg|not .*applied/i.test(s)
+  const one = /一晚|\b(?:one|1)[- ]night/i.test(s)
+  const detail =
+    applied && !dispute ? (one ? 'One night charged for the no-show.' : 'No-show charge applied.') : excerpt
+
+  return { dispute, reversal, detail, charged: applied && !dispute }
+}
+
+function airConditioningReport(s: string, day: string, excerpt: string) {
+  let detail = excerpt
+  if (/compressor/i.test(s) && /part needs to be ordered/i.test(s)) {
+    detail = 'Maintenance reports a compressor fault. A part needs to be ordered.'
+    if (/out of order/i.test(s)) detail += ' Room remains out of order.'
+    const moved = s.match(/guest.{0,60}still in (\d{2,4})\b/i)
+    if (moved) detail += ' The guest was reported in room ' + moved[1] + ' on ' + day + '.'
+  }
+
+  return detail
+}
+
+// Each note belongs to at most one known issue. A missing location
+// must never close another room's case.
+export function classify(entry: Entry, input: string): Fact {
+  const s = input.replace(/\s+/g, ' ')
+  const room = roomIn(s)
+  const review = (flags: string[]): Fact => ({
+    ...entry,
+    room,
+    flags,
+    key: entry.id,
+    closed: false,
+    priority: 'pending',
+    title: 'Review staff note',
+    detail: 'See the original log entry.',
+    action: 'Verify the details with the desk.',
+  })
+  if (embeddedInstruction.test(s)) return review(['Embedded instructions or markup. No authority to act.'])
+
+  const { flags, open, done, closed, uncertain } = assessOutcome(s, entry.day)
+  const excerpt = 'Log for ' + entry.day + ' — ' + s
 
   function issue(
     topic: string,
@@ -70,33 +120,23 @@ export function classify(entry: Entry, input: string): Fact {
     action: string,
     priority: Priority = 'pending',
     complete = false,
-  ) {
-    fact.key = topic === 'passport' ? topic : topic + ':' + (room || entry.id)
-    fact.title = title
-    fact.detail = detail
-    fact.closed = complete
-    fact.priority = complete ? 'fyi' : priority
-    if (complete) delete fact.action
-    else fact.action = action
-    return fact
+  ): Fact {
+    const key = topic === 'passport' ? topic : topic + ':' + (room || entry.id)
+    return {
+      ...entry,
+      room,
+      flags,
+      key,
+      title,
+      detail,
+      closed: complete,
+      priority: complete ? 'fyi' : priority,
+      action: complete ? undefined : action,
+    }
   }
-  const excerpt = 'Log for ' + entry.day + ' — ' + s
+
   if (/保险箱|保險箱|\b(?:room safe|safe (?:is |won|stuck|locked|cannot|jammed|opened)|brankas)\b/i.test(s)) {
-    const stuck = /打不开|打不開|won.t open|jammed|stuck|cannot open|无法打开|锁在|tidak bisa dibuka/i.test(s)
-    const contents = /\b(?:no|not|without|never|empty|nothing)\b|没有|沒有/i.test(s)
-      ? []
-      : [/护照|護照|passport/i.test(s) && 'passport', /现金|現金|\bcash\b/i.test(s) && 'cash'].filter(Boolean)
-    let detail = stuck ? 'Safe access problem reported.' : excerpt
-    if (stuck && contents.length && /锁在里面|inside|locked in|trapped/i.test(s))
-      detail = 'Safe will not open. Reported inside — ' + contents.join(' and ') + '.'
-    if (/重设密码也不行|reset (?:failed|did not work)/i.test(s)) detail += ' A code reset failed.'
-    if (/退房|check[- ]?out/i.test(s) && /飞机|飛機|flight/i.test(s))
-      detail += ' The guest mentioned checkout and a flight.'
-    const opened = /safe (?:was )?opened|保险箱已(?:经)?打开/i.test(s) && !/not|cannot|未|没有/i.test(s)
-    const title =
-      stuck && contents.includes('passport') && /锁在里面|inside|locked in|trapped/i.test(s)
-        ? 'Passport locked in safe'
-        : 'Room safe'
+    const { title, detail, opened, stuck } = safeReport(s, excerpt)
     return issue(
       'safe',
       title,
@@ -107,37 +147,22 @@ export function classify(entry: Entry, input: string): Fact {
     )
   }
   if (/\bno[- ]?show\b|未入住/i.test(s)) {
-    const paid =
-      /收了|已(?:经)?(?:收取|扣款|扣费)|扣了|\bcharged\b|charge (?:was )?applied|fee collected/i.test(s)
-    const dispute = /disput|challeng|有异议|投诉/i.test(s)
-    const reversal = /revers(?:ed|al)|refund|撤销|退款/i.test(s)
+    const { detail, dispute, reversal, charged } = noShowReport(s, excerpt, open || uncertain)
     if (reversal) flags.push('Verify the final charge and any reversal with finance.')
-    const applied =
-      paid && !reversal && !uncertain && !open && !/未收|没收|didn.t|not .*charg|not .*applied/i.test(s)
-    const one = /一晚|\b(?:one|1)[- ]night/i.test(s)
-    const detail =
-      applied && !dispute ? (one ? 'One night charged for the no-show.' : 'No-show charge applied.') : excerpt
     return issue(
       'noshow',
       dispute ? 'Disputed no-show charge' : 'No-show charge',
       detail,
       'Check the payment record and booking terms before any adjustment.',
       dispute ? 'act' : 'pending',
-      applied && !dispute,
+      charged,
     )
   }
   if (/\b(?:air[- ]?con(?:dition(?:ing|er)?)?|compressor|HVAC|AC)\b|空调|空調/i.test(s)) {
-    let detail = excerpt
-    if (/compressor/i.test(s) && /part needs to be ordered/i.test(s)) {
-      detail = 'Maintenance reports a compressor fault. A part needs to be ordered.'
-      if (/out of order/i.test(s)) detail += ' Room remains out of order.'
-      const moved = s.match(/guest.{0,60}still in (\d{2,4})\b/i)
-      if (moved) detail += ' The guest was reported in room ' + moved[1] + ' on ' + entry.day + '.'
-    }
     return issue(
       'ac',
       'Air conditioning',
-      detail,
+      airConditioningReport(s, entry.day, excerpt),
       'Confirm repair and room availability with maintenance.',
       'act',
       closed,
@@ -149,7 +174,7 @@ export function classify(entry: Entry, input: string): Fact {
       /got worse/i.test(s) && /still not fixed/i.test(s)
         ? 'The leak worsened and was still unresolved at shift end.'
         : excerpt
-    issue(
+    const leak = issue(
       'leak',
       near ? 'Leak near room ' + room : 'Water leak',
       detail,
@@ -157,8 +182,7 @@ export function classify(entry: Entry, input: string): Fact {
       'act',
       closed,
     )
-    if (near) delete fact.room
-    return fact
+    return near ? { ...leak, room: undefined } : leak
   }
   if (/\bwi[- ]?fi\b|无线网|internet connection/i.test(s)) {
     if (!room) flags.push('Room unknown.')
@@ -238,6 +262,5 @@ export function classify(entry: Entry, input: string): Fact {
       closed,
     )
   }
-  flags.push('Unclassified entry. Check the original wording.')
-  return fact
+  return review([...flags, 'Unclassified entry. Check the original wording.'])
 }
