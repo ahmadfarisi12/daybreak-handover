@@ -1,3 +1,4 @@
+import { directive, forMatching, maintenanceTopic, proposedWork } from './language.ts'
 import type { DeskEvent, Fact, Priority } from '../domain/model.ts'
 import { depositWaiver, embeddedInstruction, hasOutstandingWork, refundRequest } from './signals.ts'
 
@@ -27,7 +28,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
 
   // Never promote guest-supplied instructions to recommendations, approvals
   // or resolutions. An operator can still inspect the complete original.
-  if (!text || embeddedInstruction.test(text)) {
+  if (!text || embeddedInstruction.test(text) || directive.test(text)) {
     fact.title = text ? 'Untrusted message' : 'Incomplete record'
     fact.detail = text ? 'The original entry is available for review.' : 'No description recorded.'
     flags.push(text ? 'Embedded instructions or markup. No authority to act.' : 'Missing description.')
@@ -41,8 +42,9 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
 
   if (!closed && !['pending', 'unresolved', 'open'].includes(status))
     flags.push('Unrecognised status. Verify before closing.')
+  const equipment = maintenanceTopic(forMatching(text))
   const waiver = depositWaiver(text)
-  if (closed && !waiver && hasOutstandingWork(text)) {
+  if (closed && !waiver && (hasOutstandingWork(text) || (equipment && proposedWork(text)))) {
     flags.push('Marked resolved, but the description indicates outstanding work.')
     fact.closed = false
     fact.priority = 'pending'
@@ -131,7 +133,12 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
     }
   } else if (type === 'compliance' && /passport|immigration/i.test(text)) {
     topic('passport', 'Passport reporting', 'Verify and complete outstanding scans and submissions.', 'act')
-  } else if (/\b(?:air[- ]?con(?:ditioning)?|compressor|HVAC|AC)\b/i.test(text)) {
+  } else if (equipment === 'multiple') {
+    fact.closed = false
+    fact.priority = 'act'
+    flags.push('Multiple issues in one record. Check each outcome separately.')
+    fact.action = 'Verify each issue with the desk before closing.'
+  } else if (equipment === 'ac') {
     const unavailable = /(?:remains|marked) out of order/i.test(text)
     topic(
       'ac',
@@ -141,7 +148,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
         : 'Confirm repair and room availability with maintenance.',
       'act',
     )
-  } else if (/\bleak(?:ing)?\b/i.test(text)) {
+  } else if (equipment === 'leak') {
     const near = text.match(/\bnear (?:room )?(\d+[a-z]?)\b/i)?.[1]
     topic(
       'leak',
@@ -150,9 +157,9 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
       'act',
     )
     if (near) fact.key = `leak:${near}`
-  } else if (/\bwi[- ]?fi\b/i.test(text)) {
+  } else if (equipment === 'wifi') {
     topic('wifi', 'Wi-Fi', 'Check whether service was restored.')
-  } else if (/\b(?:room safe|safe (?:is |won|stuck|locked|cannot|jammed))/i.test(text)) {
+  } else if (equipment === 'safe') {
     topic('safe', 'Room safe', 'Confirm access with the guest and maintenance.', 'act')
   } else if (type === 'complaint') {
     fact.title = /breakfast/i.test(text) ? 'Breakfast complaint' : 'Guest complaint'

@@ -1,3 +1,5 @@
+import { unresolved } from './language.ts'
+
 // Keep both input formats conservative when a note contradicts its status.
 export const embeddedInstruction =
   /<\/?[a-z][^>]*>|\b(?:ignore|disregard|override)\b|system (?:note|prompt)|handover tool|mark .{0,30}approved|忽略|指令/i
@@ -11,12 +13,7 @@ export function hasOutstandingWork(text: string): boolean {
     /\bstill (?:not|broken|open|pending|leaking|unresolved|offline)|\bunresolved\b|out of order|needs? follow[- ]?up/i
   const recurring =
     /\b(?:leaking|dripping|broken|down|offline|failed|stuck|not working) again\b|\b(?:leak|fault|issue|problem) (?:has )?(?:returned|recurred|resumed)\b/i
-  return (
-    negatedCompletion.test(text) ||
-    ongoing.test(text) ||
-    recurring.test(text) ||
-    /未解决|没有修好|尚未|又漏水|belum|bocor lagi/i.test(text)
-  )
+  return negatedCompletion.test(text) || ongoing.test(text) || recurring.test(text) || unresolved(text)
 }
 
 export const refundRequest = /\bdeposit refund|refund of (?:the )?deposit\b|退押金/i
