@@ -125,3 +125,49 @@ test('an undated shift does not inherit the last dated section', () => {
   )
   assert.match(warnings.join(' '), /Undated/)
 })
+
+test('a dated night label starts the shift, including across New Year', () => {
+  const labels = ['Noche del', 'Nuit du', 'คืนวันที่', 'Malam', 'Đêm', '夜班', '夜勤', '야간 근무']
+  for (const label of labels) {
+    const source = '- 01:10 Room 901 Wi-Fi down.'
+    const heading = label + (label === 'คืนวันที่' ? '' : ' ') + '2026-12-31'
+    for (const prefix of ['## ', '']) {
+      const proseText = [
+        prefix + heading,
+        '- 23:10 Room 901 Wi-Fi down.',
+        source,
+        '- 07:01 Room 901 Wi-Fi restored.',
+      ].join('\n')
+      const hotel = { id: 'demo', name: 'Example', timezone: '+08:00' }
+      const report = (morningDate: string) => generate({ hotel, morningDate, events: [], proseText })
+      assert.equal(report('2026-12-31').items.length, 0, heading)
+      const { sources } = report('2027-01-01')
+      assert.deepEqual(Object.keys(sources), ['prose:2', 'prose:3'], heading)
+      assert.equal(sources['prose:2'].local, '2026-12-31T23:10:00.000')
+      assert.equal(sources['prose:3'].local, '2027-01-01T01:10:00.000')
+      assert.equal(sources['prose:3'].text, source)
+    }
+  }
+})
+
+test('an explicit morning or end date wins and an undated shift starts a new section', () => {
+  for (const label of ['Mañana', 'Matin du', 'เช้าวันที่', 'Pagi', 'Sáng', '早班', '朝', '아침']) {
+    const log = [
+      '## ' + label + ' 2027-01-01',
+      '- Room 901 Wi-Fi down.',
+      '## Malam 2027-01-01 → 2027-01-02',
+      '- Room 902 Wi-Fi down.',
+      '## Noche / Mañana 2027-01-03',
+      '- Room 903 Wi-Fi down.',
+      '## ' + label,
+      '- Room 903 Wi-Fi restored.',
+    ].join('\n')
+    const { facts, warnings } = parseProse(log, '2027-01-03', [])
+    assert.deepEqual(
+      facts.map((f) => f.day),
+      ['2027-01-01', '2027-01-02', '2027-01-03'],
+      label,
+    )
+    assert.match(warnings.join(' '), /Undated/)
+  }
+})
