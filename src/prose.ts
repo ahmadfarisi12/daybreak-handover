@@ -1,4 +1,4 @@
-import { InputError, plusDays, validDate } from './time.ts'
+import { InputError, plusDays, toLocal, validDate } from './time.ts'
 import type { Fact, Priority } from './types.ts'
 
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
@@ -35,7 +35,37 @@ function headingDay(header: string, anchor: string): string | undefined {
 
 type Entry = Pick<Fact, 'id' | 'day' | 'time' | 'source' | 'line'>
 
-export function parseProse(proseText: string, morningDate: string, eventDays: string[]) {
+// A clock prefix is hotel-local unless an explicit offset says otherwise.
+// Evening times refer to the opening date. Noon belongs to the morning date
+// and must not silently move back a day to pass the cutoff.
+function readClock(text: string, morning: string | undefined, zone: string) {
+  const clock = text.match(
+    /^\[?(?:(\d{4}-\d\d-\d\d)[ T])?(\d{1,2})(?::(\d\d)(?::(\d\d(?:\.\d{1,9})?))?|(?=\s*[ap]\.?m))(?:\s*([ap])\.?m\.?)?(Z|[+-]\d\d:\d\d)?\]?(?=\s|$|[-–—](?!\d))/i,
+  )
+  if (!clock) {
+    if (/^\[?(?:\d{4}-\d\d-\d\d[ T])?\d{1,2}:\d/.test(text))
+      throw new InputError('Invalid night log timestamp')
+    return { day: morning, body: text }
+  }
+  const [prefix, date, hh, mm = '00', ss = '00', meridiem, offset] = clock
+  let hour = Number(hh)
+  if (meridiem) {
+    if (hour < 1 || hour > 12) throw new InputError('Invalid 12-hour clock in night log')
+    hour = (hour % 12) + (meridiem.toLowerCase() === 'p' ? 12 : 0)
+  }
+  const day = date || (morning && hour >= 18 ? plusDays(morning, -1) : morning)
+  if (!day) return { day, body: text }
+  const stamp =
+    day + 'T' + String(hour).padStart(2, '0') + ':' + mm + ':' + ss + (offset?.toUpperCase() ?? zone)
+  const local = toLocal(stamp, zone)
+  return {
+    day: local.slice(0, 10),
+    time: local.slice(11).replace(/\.000$/, ''),
+    body: text.slice(prefix.length).trim(),
+  }
+}
+
+export function parseProse(proseText: string, morningDate: string, eventDays: string[], zone = 'Z') {
   const facts: Fact[] = []
   const warnings = new Set<string>()
   const days = [...eventDays].sort()
@@ -53,7 +83,7 @@ export function parseProse(proseText: string, morningDate: string, eventDays: st
         morning = day
         if (!days.length && !/\b\d{4}\b/.test(raw))
           warnings.add('Night log year inferred from the requested morning. Verify the year.')
-      } else if (/night of|morning of/i.test(raw)) morning = undefined
+      } else if (/\b(?:night|morning|shift|handover)\b/i.test(raw)) morning = undefined
       continue
     }
     if (
@@ -72,23 +102,15 @@ export function parseProse(proseText: string, morningDate: string, eventDays: st
         .join('\n')
         .trim()
     }
-    const text = raw.replace(bullet, '')
-    const clock = text.match(/^\[?(?:(\d{4}-\d\d-\d\d)[ T])?(\d{1,2}):(\d\d)(?::(\d\d))?\]?(?=\s|$|[-–—])/)
-    const time = clock && clock[2].padStart(2, '0') + ':' + clock[3] + ':' + (clock[4] || '00')
-    if (
-      clock &&
-      ((clock[1] && !validDate(clock[1])) || +clock[2] > 23 || +clock[3] > 59 || +(clock[4] || 0) > 59)
-    ) {
-      throw new InputError('Invalid night log timestamp')
-    }
-    let day = clock?.[1] || morning
+    const { day, time, body } = readClock(raw.replace(bullet, ''), morning, zone)
     if (!day) {
-      warnings.add('Undated night log entries excluded. Verify the shift date before relying on this handover.')
+      warnings.add(
+        'Undated night log entries excluded. Verify the shift date before relying on this handover.',
+      )
       continue
     }
-    if (!clock?.[1] && time && time >= '12:00:00') day = plusDays(day, -1)
     const entry = { id: 'prose:' + line, source: raw, line, day, ...(time && { time }) }
-    facts.push(classify(entry, text.slice(clock?.[0].length || 0).trim()))
+    facts.push(classify(entry, body))
   }
   return { facts, warnings: [...warnings] }
 }
@@ -144,7 +166,10 @@ function classify(entry: Entry, input: string): Fact {
   if (done && open && !/not (?:yet )?(?:fixed|repaired|resolved|restored)/i.test(s)) {
     flags.push('Conflicting status. Confirm the outcome before closing.')
   }
-  if (/tomorrow|明天|次日|besok/i.test(s) && /check[s -]*out|depart|leav(?:e|ing)|flight|退房|飞机/i.test(s)) {
+  if (
+    /tomorrow|明天|次日|besok/i.test(s) &&
+    /check[s -]*out|depart|leav(?:e|ing)|flight|退房|飞机/i.test(s)
+  ) {
     flags.push(
       'Departure date unclear in the log for ' + entry.day + '. Verify the booking and current status.',
     )
@@ -260,7 +285,13 @@ function classify(entry: Entry, input: string): Fact {
       /in[- ]house/i.test(s) && /door ajar/i.test(s) && /no luggage/i.test(s)
         ? 'System shows in-house. Staff found the door ajar and no luggage.'
         : excerpt
-    return issue('stay', 'Verify occupancy', detail, 'Reconcile the room status before further billing.', 'act')
+    return issue(
+      'stay',
+      'Verify occupancy',
+      detail,
+      'Reconcile the room status before further billing.',
+      'act',
+    )
   }
   if (
     /late check[- ]?in|checked in|late arrival|已入住/i.test(s) &&

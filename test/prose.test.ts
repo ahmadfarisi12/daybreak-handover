@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseProse } from '../src/prose.ts'
+import { generate } from '../src/handover.ts'
 import { InputError } from '../src/time.ts'
 
 test('relief notes keep their date and verbatim evidence when the manager changes mornings', () => {
@@ -89,4 +90,38 @@ test('does not invent missing shift dates or accept impossible dates or times', 
   assert.equal(parse('Room 655 door ajar').facts.length, 0)
   assert.throws(() => parse('## Night of 2026-02-31'), InputError)
   assert.throws(() => parse('## Morning of 12 April 2028\n- 25:00 Room 234'), InputError)
+  assert.throws(() => parse('## Morning of 12 April 2028\n- 13:00pm Room 234'), InputError)
+  assert.throws(() => parse('2028-04-12T05:55:00+24:00 Room 234'), InputError)
+})
+
+test('AM, PM and offset timestamps cannot move a post-cutoff fix into the report', () => {
+  const proseText = [
+    '## Night of 2026-05-29',
+    '- 11:30 pm Room 410 Wi-Fi down.',
+    '- [12:15AM] Room 410 Wi-Fi still down.',
+    '- 07:35am Room 410 Wi-Fi restored.',
+    '- 12:00 pm Room 410 Wi-Fi restored.',
+    '- 2026-05-30T14:00:00+08:00 Room 410 Wi-Fi restored.',
+    '- [2026-05-29T23:00:00Z] Room 411 Wi-Fi down.',
+    '- 2026-05-29T23:00:00.000001Z Room 411 Wi-Fi restored.',
+    '- 07:00:00.001 Room 411 Wi-Fi restored.',
+  ].join('\n')
+  const hotel = { id: 'test', name: 'Example', timezone: '+08:00' }
+  const { items, sources } = generate({ hotel, morningDate: '2026-05-30', events: [], proseText })
+  assert.equal(items.length, 2)
+  assert.ok(items.every((item) => item.priority === 'pending'))
+  assert.deepEqual(Object.keys(sources).sort(), ['prose:2', 'prose:3', 'prose:7'])
+  assert.equal(sources['prose:2'].local, '2026-05-29T23:30:00.000')
+  assert.equal(sources['prose:3'].local, '2026-05-30T00:15:00.000')
+  assert.equal(sources['prose:7'].local, '2026-05-30T07:00:00.000')
+})
+
+test('an undated shift does not inherit the last dated section', () => {
+  const log = '## Night of 2026-05-29\n- Room 411 AC broken\n## Next shift\n- Room 411 AC fixed'
+  const { facts, warnings } = parseProse(log, '2026-05-30', [])
+  assert.deepEqual(
+    facts.map((f) => f.id),
+    ['prose:2'],
+  )
+  assert.match(warnings.join(' '), /Undated/)
 })

@@ -179,11 +179,11 @@ export function generate(feed: Feed) {
     rows.push({ event, local, fact: eventFact(event, local.slice(0, 10), local.slice(11, 19)) })
   }
   const eventDays = [...new Set(rows.map((r) => r.fact.day))].sort()
-  const prose = parseProse(proseText, morningDate, eventDays)
+  const prose = parseProse(proseText, morningDate, eventDays, hotel.timezone)
   warnings.push(...prose.warnings)
   for (const fact of prose.facts) {
-    const time = fact.time ?? '07:00'
-    const local = fact.day + 'T' + (time.length === 5 ? time + ':00' : time) + '.000'
+    const time = fact.time ?? '07:00:00'
+    const local = fact.day + 'T' + time + (time.includes('.') ? '' : '.000')
     if (local > end) continue
     if (ids.has(fact.id)) throw new InputError('Source id collision between event and log.')
     ids.add(fact.id)
