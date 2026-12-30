@@ -1,6 +1,6 @@
 # Decisions
 
-**Session** · 30 December 2026, 17:02–17:17 WIB (UTC+07), from opening the assessment to the final browser check. This was one AI-assisted session. Packaging and any later publication are separate from that build window.
+**Session** · 30 December 2026, 17:02–17:37 WIB (UTC+07), including deployment, revisions and browser checks. The first local version was tested by 17:17. This was one AI-assisted session.
 
 ## What a manager sees
 
@@ -11,7 +11,7 @@ A plain browser script and Node's HTTP module keep one path from a request to a 
 ## Which facts survive a shift change
 
 - Convert offset-bearing timestamps to the hotel's fixed offset. Freeze the input at 07:00 inclusive. The new shift begins at 23:00 on the preceding calendar day. Preserve unresolved history before that time. Sort by local time, then source position or ID.
-- A dated prose section represents a shift. Prefix times belong to the appropriate side of midnight. Untimed excerpts are ordered at the shift boundary and labelled by shift, without claiming a precise event time. When no year is supplied, choose the year nearest to the median available event day, falling back to the requested morning with a warning.
+- A dated prose section represents a shift. Use an explicit date and offset when supplied. For clock-only prefixes, treat 18:00 onward as the opening evening and earlier times as the morning date. This is a convention for overnight notes. Untimed excerpts are ordered at the shift boundary and labelled by shift. When no year is supplied, choose the year nearest to the median available event day, falling back to the requested morning with a warning.
 - Match on a known issue and location. A booking-name discrepancy and a missing deposit in the same room are separate. A corridor leak near a room stays a corridor issue. Unrecognised cases keep unique keys. Immigration reporting uses one property-wide thread, with incomplete batch closures flagged.
 - Old open issues remain **still open** even if updated. A closure of an outstanding issue is **newly resolved**. A fresh incident or reopened dispute is **new tonight** on its first shift. A later morning shows the unresolved dispute as **still open**. Routine older check-ins disappear from the queue. Closed threads that previously needed attention stay at the end as **resolved earlier**.
 
@@ -29,13 +29,21 @@ Matching is intentionally limited. The parser handles dated Markdown and selecte
 
 Codex implemented this slice, including parallel work on the two input parsers and the HTTP tests. AI was most useful for comparing how the same thread read on different mornings. It also made a concrete mistake. Retaining only the latest wording for room 309 preserved “no deposit” but lost the SGD 100 amount. The earlier structured event `evt_0007` contained it. The relief entry on line 23 did not repeat it. The 30 May update was ineligible on the 29th.
 
-Running `node --test test/handover.test.ts` against `2fb7456` produced 6 passes and 1 failure. Commit `a6180b1` retained the earlier priced record within the unsettled thread. The rerun passed 7 of 7 tests. The 29 May browser panel then showed exactly two sources, with no future update.
+Running `node --test --test-reporter=spec test/handover.test.ts` against the code committed as `2fb7456` produced 6 passes and 1 failure. Commit `a6180b1` retained the earlier priced record within the unsettled thread. The rerun passed 7 of 7 tests. The 29 May browser panel then showed exactly two sources, with no future update.
 
-Final checks on Node 24 and Chrome included the following.
+The first deployment reported success but returned HTTP 500 on the home page. The build log identified the browser script as the server entry point. Commit `c03ddb1` disabled framework auto-detection. The static site and both routes then returned 200. The deployment used the Vercel CLI.
 
-- `npm run check` passed TypeScript, browser syntax and 28 tests. HTTP cases cover malformed input, empty feeds and an injected generation failure.
-- The two requested mornings produced 13 and 19 items. Manual checks covered the bilingual dispute, leak closure, missing deposit, deadline and source details. Calling the service from the fixture files and via `GET /sample` gave identical results for 30 May.
+## Final checks
+
+- On a fresh public clone at `240fee3`, `npm ci`, `npm run check` and `npm run build` passed on Node 24. The 37 tests cover the parsers, cross-shift rules, missing data, malformed requests and a simulated generator failure.
+- Two identical live requests for each date matched local generation. On 29 May, 13 items referenced 21 sources. On 30 May, 19 items referenced 31 sources. Each reference matched an original description or excerpt at or before the cutoff. The public API returned 400 for malformed JSON, an impossible date, a bad timestamp and a non-string log. An empty feed returned a warning.
+- A synthetic note saying “Wi-Fi has not been fixed” originally closed the issue. The shared negation check in `f78aa0e` corrected that. The deployed service kept it open and excluded a later 07:35am repair. A repeated confirmation of an older repair stays **resolved earlier**.
+- Chrome checks on the live site covered the bilingual dispute, the leak moving from newly resolved to resolved earlier, the missing deposit and the derived reporting deadline.
 - A separate local HTTP fixture delayed the first request and triggered a 500. Chrome displayed loading, failure and Retry. The retry returned a report. A synthetic entry containing literal HTML appeared as text in the evidence panel. A 390 px viewport opened the three-source deposit history in a dialog. The temporary fixture was kept outside the deliverable.
+
+## Repository history
+
+The initial commit `b176efc` is the original [Vouch starter](https://github.com/Vouch-SG-Pte-Ltd/full-stack-engineer-assessment/commit/b176efc5b0d4f1c65fd4c9cbfc74b8f48e3f765f). It contains the task, original README and fixtures. The first implementation was pushed to main as separate commits. Branches for those milestones were added afterwards. Later changes were pushed on individual branches and merged without squashing.
 
 ## Hours three to six
 
