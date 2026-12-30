@@ -14,6 +14,129 @@ function read(line: string) {
   return facts[0]
 }
 
+test('a receipt can resolve a deposit across languages while a guest claim cannot', () => {
+  for (const line of [
+    'Bilik 321 sudah bayar deposit. Resit diserahkan.',
+    'Kamar 321 uang jaminan sudah dibayar.',
+    'Phòng 321 đã đóng tiền đặt cọc.',
+    'Chambre 321, dépôt de garantie encaissé.',
+    'Habitación 321, depósito pagado.',
+    'ห้อง 321 ชำระเงินมัดจำแล้ว',
+    '321号室のデポジットは支払い済みです。',
+    '321호 보증금 결제 완료.',
+  ]) {
+    const initial = '23:25 Room 321: no deposit on file.'
+    const report = generate({ hotel, morningDate, events: [], proseText: shift([initial, '02:05 ' + line]) })
+    assert.equal(report.items.length, 1, line)
+    assert.equal(report.items[0].state, 'newly_resolved', line)
+    assert.equal(report.items[0].action, undefined)
+    assert.deepEqual(report.items[0].refs, ['prose:2', 'prose:3'])
+  }
+  for (const line of [
+    'Phòng 321 chưa đóng tiền đặt cọc.',
+    'Bilik 321 belum bayar deposit.',
+    'Habitación 321, depósito pagado parcialmente.',
+    'Chambre 321, dépôt de garantie non encaissé.',
+    'Kamar 321 tamu mengaku deposit sudah dibayar.',
+    'ห้อง 321 ยังไม่ได้ชำระเงินมัดจำ',
+    '321호 보증금 결제 완료 예정.',
+    'Chambre 321, le client dit que le dépôt de garantie a été encaissé.',
+    '321房客人说押金已付。',
+    'Kamar 321 deposit sudah dibayar sebagian.',
+    'Habitación 321, el huésped dice que el depósito ha sido pagado.',
+  ]) {
+    const fact = read(line)
+    assert.equal(fact.key, 'deposit:321', line)
+    assert.equal(fact.closed, false, line)
+    assert.notEqual(fact.priority, 'fyi')
+  }
+})
+
+test('an ambiguous settlement overrides a resolved finance status in the structured feed', () => {
+  const event = {
+    id: 'receipt',
+    type: 'finance_note',
+    status: 'resolved',
+    guest: null,
+    room: '940',
+    timestamp: '2026-05-30T00:05:00+08:00',
+    description: 'Habitación 940. Depósito pagado parcialmente. Salida mañana.',
+  }
+  const report = generate({ hotel, morningDate, events: [event], proseText: '' })
+  const [item] = report.items
+  assert.equal(item.title, 'Deposit')
+  assert.equal(item.priority, 'act')
+  assert.ok(item.flags.some((s) => s.includes('mañana')))
+  assert.ok(item.flags.some((s) => s.includes('payment')))
+  assert.equal(report.sources.receipt.text, event.description)
+})
+
+test('a Vietnamese compliance record connects to a Chinese scan without claiming submission', () => {
+  const event = {
+    id: 'passport',
+    type: 'compliance',
+    status: 'pending',
+    room: '909',
+    guest: null,
+    timestamp: '2026-05-28T00:15:00+08:00',
+    description: 'Phòng 909 chưa quét hộ chiếu.',
+  }
+  const report = generate({
+    hotel,
+    morningDate,
+    events: [event],
+    proseText: shift(['01:00 909房护照已扫描，但还没提交。']),
+  })
+  assert.equal(report.items.length, 1)
+  assert.equal(report.items[0].state, 'still_open')
+  assert.equal(report.items[0].priority, 'act')
+  assert.deepEqual(report.items[0].refs, ['passport', 'prose:2'])
+})
+
+test('a request to return a deposit never becomes a collection instruction', () => {
+  for (const line of [
+    'Habitación 241: solicita la devolución del depósito.',
+    'Kamar 241 minta pengembalian deposit.',
+    'ห้อง 241 ขอคืนเงินมัดจำ',
+  ]) {
+    const refund = read(line)
+    assert.equal(refund.key, 'checkout:241', line)
+    assert.equal(refund.closed, false)
+    assert.match(refund.action!, /refund/)
+  }
+})
+
+test('passport reporting stays open where only a scan or a pending submission is recorded', () => {
+  for (const line of [
+    'Kamar 192 paspor belum dipindai.',
+    'Habitación 192, pasaporte sin escanear.',
+    'Phòng 192 chưa quét hộ chiếu.',
+    'ห้อง 192 ยังไม่ได้สแกนหนังสือเดินทาง',
+    '192号室 パスポート未スキャン',
+  ]) {
+    const fact = read(line)
+    assert.equal(fact.key, 'passport', line)
+    assert.equal(fact.priority, 'act')
+    assert.equal(fact.closed, false)
+  }
+})
+
+test('a safe needs explicit evidence to report a passport inside', () => {
+  const trapped = read(
+    'Habitación 612. La caja fuerte no se puede abrir. El pasaporte está dentro. Salida mañana.',
+  )
+  assert.equal(trapped.title, 'Passport locked in safe')
+  assert.ok(trapped.flags.some((s) => s.includes('Departure date')))
+  assert.equal(
+    read('Habitación 612. La caja fuerte no se puede abrir. El pasaporte no está dentro.').title,
+    'Room safe',
+  )
+  assert.equal(
+    read('Kamar 612 brankas tidak bisa dibuka. Paspor terkunci di dalam.').title,
+    'Passport locked in safe',
+  )
+})
+
 test('a vague Thai report identifies the room and asks for details without inventing a fault', () => {
   const note = read('ห้อง 511 มีปัญหา')
   assert.equal(note.room, '511')
