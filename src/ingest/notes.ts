@@ -9,7 +9,7 @@ import {
   passportReport,
   proposedWork,
   relativeDay,
-  roomIn,
+  roomContext,
 } from './language.ts'
 import type { Fact, Priority } from '../domain/model.ts'
 import {
@@ -98,7 +98,7 @@ function airConditioningReport(s: string, day: string, excerpt: string) {
 // must never close another room's case.
 export function classify(entry: Entry, input: string): Fact {
   const s = forMatching(input)
-  const room = roomIn(s)
+  const { room, multiple } = roomContext(s)
   const review = (flags: string[]): Fact => ({
     ...entry,
     room,
@@ -115,7 +115,9 @@ export function classify(entry: Entry, input: string): Fact {
 
   const { flags, open, done, closed, uncertain } = assessOutcome(s, entry.day)
   const equipment = maintenanceTopic(s)
-  if (equipment === 'multiple')
+  if (multiple && equipment)
+    return review([...flags, 'Multiple rooms mentioned. Confirm which room each update applies to.'])
+  if (equipment === 'multiple' || (equipment && depositMention.test(s)))
     return review([...flags, 'Multiple issues in one entry. Check each outcome separately.'])
 
   const excerpt = 'Log for ' + entry.day + ' — ' + input.replace(/\s+/g, ' ')

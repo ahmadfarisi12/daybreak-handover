@@ -6,6 +6,7 @@ import {
   passportReport,
   proposedWork,
   relativeDay,
+  roomContext,
 } from './language.ts'
 import type { DeskEvent, Fact, Priority } from '../domain/model.ts'
 import {
@@ -152,6 +153,11 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
     }
   } else if (type === 'compliance' && (/passport|immigration/i.test(text) || passportReport(text))) {
     topic('passport', 'Passport reporting', 'Verify and complete outstanding scans and submissions.', 'act')
+  } else if (equipment && fact.closed && roomContext(text, room).multiple) {
+    fact.closed = false
+    fact.priority = 'pending'
+    flags.push('The room numbers disagree. Check the repair location before closing.')
+    fact.action = 'Confirm which room was repaired with maintenance.'
   } else if (equipment === 'multiple') {
     fact.closed = false
     fact.priority = 'act'

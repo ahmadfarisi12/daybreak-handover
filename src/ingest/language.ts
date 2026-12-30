@@ -10,15 +10,24 @@ export function forMatching(text: string): string {
     .trim()
 }
 
-export function roomIn(text: string): string | undefined {
+export function roomContext(text: string, recordedRoom?: string) {
   const label =
-    /(?:\b(?:room|rm\.?|kamar|bilik|habitaci[oó]n|habitaci[oó]n n[º°]|hab\.?|chambre|phòng)|ห้อง(?:พัก)?(?:หมายเลข)?|房间|房間|部屋|객실)\s*#?\s*([a-z]?\d{1,4}[a-z]?)\b/i
-  const suffix = /(\d{1,4})\s*(?:号房|號房|号室|号间|號|房|室|호실|호)/
+    /(?:\b(?:room|rm\.?|kamar|bilik|habitaci[oó]n(?: n[º°])?|hab\.?|chambre|phòng)|ห้อง(?:พัก)?(?:หมายเลข)?|房间|房間|部屋|객실)\s*#?\s*([a-z]?\d{1,4}[a-z]?)\b/gi
+  const suffix = /(\d{1,4})\s*(?:号房|號房|号室|号间|號|房|室|호실|호)/g
   const leading = /^#?([a-z]?\d{1,4}[a-z]?)\b(?!:\d)/i
   const location = /\b(?:in|near|noticed|outside)\s+(\d{2,4})\b/i
-  return (
-    text.match(label)?.[1] ?? text.match(suffix)?.[1] ?? text.match(leading)?.[1] ?? text.match(location)?.[1]
-  )
+  // Explicit room labels take precedence over hints such as "still in 115"
+  // when staff describe moving a guest out of a faulty room.
+  const rooms = new Set<string>()
+  if (recordedRoom) rooms.add(recordedRoom)
+  const first = text.match(leading)?.[1]
+  if (first) rooms.add(first)
+  for (const pattern of [label, suffix]) {
+    for (const match of text.matchAll(pattern)) rooms.add(match[1])
+  }
+  const multiple = rooms.size > 1
+  const room = multiple ? undefined : (rooms.values().next().value ?? text.match(location)?.[1])
+  return { room, multiple }
 }
 
 // Share the same issue keys between structured events and free text.
@@ -81,6 +90,7 @@ export const departure =
 // A repair word alone is insufficient when the writer is reporting a plan,
 // a negated outcome or a recurrence. These guards also apply to mixed notes.
 const incomplete = [
+  /still (?:blowing hot|not cooling)|broke again|masih (?:tidak|tak) (?:dingin|sejuk)|en panne à nouveau|ya no enfría|lại hỏng|又坏了|又壞了|また故障/iu,
   /\b(?:belum|masih (?:rusak|rosak|bocor)|tidak (?:berfungsi|bisa|dapat)|tak berfungsi|bocor lagi)\b/i,
   /\bno (?:se |está |ha |fue |funciona|repar|arregl|pag)|\b(?:sin (?:arreglar|reparar|resolver|pagar)|sigue |volvi[oó] a |a[uú]n no)/i,
   /\b(?:pas|jamais|toujours en panne|fuit encore|de nouveau)\b|\bnon (?:répar|résolu|rétabli)/i,
