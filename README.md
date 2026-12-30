@@ -8,6 +8,24 @@ Try **30 May 2026**. Open room 312 to follow a no-show charge from the first rep
 
 The public demo uses Vouch’s sample hotel. Use example data only.
 
+## When staff change languages
+
+Daybreak can connect a Spanish leak report to a Thai repair in the same room. Try this synthetic request. The response should contain one **newly resolved** issue for room 415, with two original excerpts. The later report belongs after the 07:00 cutoff.
+
+```sh
+curl -fsS https://daybreak-handover.vercel.app/handover \
+  -H 'Content-Type: application/json' --data-binary @- <<'JSON'
+{
+  "hotel": {"id": "example", "name": "Example Inn", "timezone": "+08:00"},
+  "morningDate": "2026-05-30",
+  "events": [],
+  "proseText": "## Noche del 2026-05-29\n- 23:55 La habitación 415 tiene una fuga de agua.\n- 01:30 ห้อง ๔๑๕ น้ำรั่ว ซ่อมเรียบร้อยแล้ว\n- 07:05 Room 415 leaking again."
+}
+JSON
+```
+
+The parser recognises selected hotel phrases in ten languages. The interface is in English. Unrecognised dated notes stay visible for staff review. See the [language tests](test/languages.test.ts) and [matching limits](DECISIONS.md#language-coverage) before using new phrasing.
+
 ## Run
 
 Use Node.js 24. The server has no runtime dependencies.

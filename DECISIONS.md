@@ -1,6 +1,6 @@
 # Decisions
 
-**Session** · 30 December 2026, 17:02–17:48 WIB (UTC+07), from opening the brief through the final deployed browser checks. The first local version was tested by 17:17. Documentation and the submission email followed the verification pass.
+**Session** · 30 December 2026, 17:02–18:10 WIB (UTC+07), from opening the brief through the final deployed browser checks. The first local version was tested by 17:17. After the 17:48 verification pass, I extended the language tests and repeated the deployment checks. Documentation and the submission draft followed.
 
 ## What a manager sees
 
@@ -24,7 +24,13 @@ The runtime uses deterministic parsing. No model transforms guest data or genera
 
 The 48-hour rule first appears on 30 May. Only a matching, unique earlier structured check-in provides a basis for a calculated deadline. For room 204, 25 May 23:14 plus 48 hours is 27 May 23:14 local. That is an estimate based on the logged arrival. The other times need confirmation. Likewise, “tomorrow” in a 00:45 note is tied to its source and needs verification.
 
-Matching is intentionally limited. The parser handles dated Markdown and selected English, Chinese and Indonesian phrases. Unknown dated lines require review. Undated prose is excluded with a warning. Multiple topics in one paragraph, paraphrases, reused rooms, conflicting notes without reliable times and new languages can defeat these heuristics. A booking ID would be safer than a room number across stays. A numeric offset cannot represent daylight-saving changes. Source inspection remains important. The demo uses the public assessment fixtures only.
+## Language coverage
+
+The parser recognises selected hotel phrases in English, Chinese, Indonesian, Malay, Thai, Spanish, Vietnamese, French, Japanese and Korean. Coverage varies by task. The [tests](test/languages.test.ts) show the actual phrases for maintenance, deposits, refunds, passport scans and safe access. The interface uses English labels. Staff can always read the original wording, including mixed-language notes. The service uses no external translation provider.
+
+For matching, the parser normalises combining accents, Thai digits and full-width numbers. An ISO date with a recognised shift heading anchors clock-only entries. For example, a Spanish report of a water leak in room 415 and a Thai repair for ๔๑๕ share a thread. A later recurrence after 07:00 stays out of that morning’s report. The original script and timestamps remain in the evidence.
+
+The most costly mistake would be closing work that still needs attention. A report about repairs in two explicitly labelled rooms goes to review. A scan alone cannot establish submission to immigration. A partial deposit payment cannot establish full settlement. Unrecognised dated notes require review and undated prose is excluded with a warning. Unfamiliar negation, multiple issues, ambiguous dates and reused rooms can still defeat these rules. A booking ID would be safer than a room number across stays. A numeric offset cannot represent daylight-saving changes. The demo uses the public assessment fixtures only.
 
 ## AI and verification
 
@@ -36,11 +42,13 @@ The first deployment reported success but returned HTTP 500 on the home page. Th
 
 ## Final checks
 
-- On a public clone at `ccc0b73`, `npm ci`, `npm run check` and `npm run build` passed on Node 24. The 44 tests cover the parsers, cross-shift rules, missing data, malformed requests, HTTP response headers and a simulated generator failure.
+- On a public clone at `bd6a871`, `npm ci`, `npm run check` and `npm run build` passed on Node 24. All 64 tests passed, including cross-language updates, cutoff precision, missing data, malformed requests, HTTP response headers and a simulated generator failure.
+- The first run on 20 synthetic multilingual notes matched 13 expected outcomes. Repair wording and deposit receipts accounted for the misses. After updating the rules, the live API matched room, topic, open versus FYI and verbatim evidence for all 20. These examples informed the fixes, so the result measures regression coverage only. The supplied reports for 25–31 May were identical before and after the language changes.
 - Two identical live requests for each date matched local generation. On 29 May, 13 items referenced 21 sources. On 30 May, 19 items referenced 31 sources. Each reference matched an original description or excerpt at or before the cutoff. The public API returned 400 for malformed JSON, an impossible date, a bad timestamp and a non-string log. An empty feed returned a warning.
 - A synthetic note saying “Wi-Fi has not been fixed” originally closed the issue. The shared negation check in `f78aa0e` corrected that. The deployed service kept it open and excluded a later 07:35am repair. A repeated confirmation of an older repair stays **resolved earlier**.
 - A second set of synthetic requests exposed three mistakes. A repair followed by another leak closed the case, an active-voice deposit payment left it outstanding, and swapping source IDs could reverse the result of conflicting updates. After `9a4c27c`, `e4f94d5` and `c763617`, the live API kept the leak open, distinguished full and partial payment, and flagged the conflict in either ID order. Comparing 25–31 May before and after the subsequent parser refactor yielded identical reports.
 - Chrome checks on the live site covered the bilingual dispute, the leak moving from newly resolved to resolved earlier, the missing deposit and the derived reporting deadline.
+- The [README example](README.md#when-staff-change-languages) returned two sources from the live API. In a local browser fixture, the same Spanish and Thai notes appeared together. A Malay note about an unpaid deposit and a French receipt also shared a thread. An Indonesian repair followed by “masih tidak dingin” stayed open.
 - A separate local HTTP fixture delayed the first request and triggered a 500. Chrome displayed loading, failure and Retry. The retry returned a report. A synthetic entry containing literal HTML appeared as text in the evidence panel. A 390 px viewport opened the three-source deposit history in a dialog. The temporary fixture was kept outside the deliverable.
 
 ## Repository history
