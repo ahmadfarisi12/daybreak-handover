@@ -53,6 +53,28 @@ export const nearRoom =
   /\b(?:near|outside|by room|cerca de|frente a|près de|devant|di dekat|di luar|berhampiran)\b|附近|หน้าห้อง|ใกล้ห้อง|gần phòng|trước phòng|号室の前|호 앞/iu
 
 export const relativeDay = /\b(?:tomorrow|besok|esok|mañana|demain)\b|明天|次日|พรุ่งนี้|ngày mai|明日|내일/iu
+const passport = /passport|paspor|pasaporte|passeport|hộ chiếu|หนังสือเดินทาง|护照|護照|パスポート|여권/iu
+const reporting =
+  /scan|submit|report|pindai|kirim|lapor|imbas|hantar|escan|enviar|quét|nộp|สแกน|ส่ง|扫描|掃描|提交|スキャン|提出|스캔|제출/iu
+
+export function passportReport(text: string) {
+  return (passport.test(text) || /immigration/i.test(text)) && reporting.test(text)
+}
+
+export function lockedContents(text: string): string[] {
+  const inside =
+    /锁在里面|鎖在裡面|inside|locked in|trapped|di dalam|está dentro|à l'intérieur|bên trong|อยู่ใน|中に|안에/iu
+  const absent =
+    /\b(?:no|not|without|never|empty|nothing|tidak ada|tidak di dalam|sin pasaporte|no está dentro|pas de|sans)\b|没有|沒有|ไม่มี|không có|入っていない|없/iu
+  const contents = new Set<string>()
+  for (const sentence of text.split(/[。.!?！？]/)) {
+    if (!inside.test(sentence) || absent.test(sentence)) continue
+    if (passport.test(sentence)) contents.add('passport')
+    if (/现金|現金|\bcash\b|uang tunai|efectivo|เงินสด/iu.test(sentence)) contents.add('cash')
+  }
+  return [...contents]
+}
+
 export const departure =
   /check[s -]*out|depart|leav(?:e|ing)|flight|退房|飞机|飛機|penerbangan|berangkat|keluar hotel|salida|vuelo|départ|เช็กเอาต์|เช็คเอาท์|เที่ยวบิน|trả phòng|chuyến bay|チェックアウト|체크아웃|항공편/iu
 

@@ -1,6 +1,21 @@
-import { directive, forMatching, maintenanceTopic, proposedWork } from './language.ts'
+import {
+  departure,
+  directive,
+  forMatching,
+  maintenanceTopic,
+  passportReport,
+  proposedWork,
+  relativeDay,
+} from './language.ts'
 import type { DeskEvent, Fact, Priority } from '../domain/model.ts'
-import { depositWaiver, embeddedInstruction, hasOutstandingWork, refundRequest } from './signals.ts'
+import {
+  depositMention,
+  depositOutcome,
+  depositWaiver,
+  embeddedInstruction,
+  hasOutstandingWork,
+  refundRequest,
+} from './signals.ts'
 
 // A room can have several unrelated issues. Only merge a known topic at a
 // known location, except for the property's shared immigration backlog.
@@ -8,7 +23,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   const { id, description: source } = event
   const type = event.type.toLowerCase()
   const status = event.status.toLowerCase()
-  const text = source.trim().replace(/\s+/g, ' ')
+  const text = forMatching(source)
   const room = event.room?.trim() || undefined
   const closed = ['resolved', 'closed', 'done'].includes(status)
   const flags: string[] = []
@@ -42,7 +57,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
 
   if (!closed && !['pending', 'unresolved', 'open'].includes(status))
     flags.push('Unrecognised status. Verify before closing.')
-  const equipment = maintenanceTopic(forMatching(text))
+  const equipment = maintenanceTopic(text)
   const waiver = depositWaiver(text)
   if (closed && !waiver && (hasOutstandingWork(text) || (equipment && proposedWork(text)))) {
     flags.push('Marked resolved, but the description indicates outstanding work.')
@@ -119,7 +134,11 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
   } else if (waiver === 'confirmed') {
     topic('deposit', 'Deposit waived', 'Do not collect the waived deposit.', 'fyi')
     fact.detail = `${/prepaid in full/i.test(text) ? 'Prepaid in full. ' : ''}Deposit not required.`
-  } else if (type === 'deposit_issue' || (type === 'finance_note' && /\bdeposit\b/i.test(text))) {
+  } else if (type === 'deposit_issue' || (type === 'finance_note' && depositMention.test(text))) {
+    if (fact.closed && (depositOutcome(text) === 'verify' || proposedWork(text))) {
+      fact.closed = false
+      flags.push('Marked resolved, but the payment needs verification.')
+    }
     const finance = /finance before check[- ]?out/i.test(text)
     const amount = text.match(/\b([A-Z]{3} [\d,.]+) deposit\b/)?.[1]
     topic(
@@ -131,7 +150,7 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
     if (/no deposit collected|deposit was never collected/i.test(text)) {
       fact.detail = `Deposit${amount ? ' of ' + amount : ''} not collected.${/card declined/i.test(text) ? ' Card declined.' : ''}`
     }
-  } else if (type === 'compliance' && /passport|immigration/i.test(text)) {
+  } else if (type === 'compliance' && (/passport|immigration/i.test(text) || passportReport(text))) {
     topic('passport', 'Passport reporting', 'Verify and complete outstanding scans and submissions.', 'act')
   } else if (equipment === 'multiple') {
     fact.closed = false
@@ -178,12 +197,13 @@ export function eventFact(event: DeskEvent, day: string, time: string): Fact {
     if (!fact.closed) fact.action = 'Confirm collection status.'
   } else if (!fact.closed) fact.action = 'Verify the latest status with the desk.'
 
-  if (/\btomorrow\b/i.test(text) && /check[s -]*out|depart|leav(?:e|ing)/i.test(text)) {
+  const dateHint = text.match(relativeDay)?.[0].replace(/^tomorrow$/i, 'Tomorrow')
+  if (dateHint && departure.test(text)) {
     flags.push(
-      `Departure date unclear. “Tomorrow” was logged on ${day} at ${time.slice(0, 5)} local time. Verify the booking.`,
+      `Departure date unclear. “${dateHint}” was logged on ${day} at ${time.slice(0, 5)} local time. Verify the booking.`,
     )
   }
-  if (fact.detail === text && /\b(?:today|tonight|tomorrow|yesterday)\b/i.test(text))
+  if (fact.detail === text && (dateHint || /\b(?:today|tonight|yesterday)\b/i.test(text)))
     fact.detail = `Logged ${day} — ${text}`
   return fact
 }

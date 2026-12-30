@@ -3,14 +3,17 @@ import {
   directive,
   explicitRepair,
   forMatching,
+  lockedContents,
   maintenanceTopic,
   nearRoom,
+  passportReport,
   proposedWork,
   relativeDay,
   roomIn,
 } from './language.ts'
 import type { Fact, Priority } from '../domain/model.ts'
 import {
+  depositMention,
   depositOutcome,
   depositWaiver,
   embeddedInstruction,
@@ -47,14 +50,13 @@ function assessOutcome(s: string, day: string) {
 }
 
 function safeReport(s: string, excerpt: string) {
-  const stuck = /打不开|打不開|won.t open|jammed|stuck|cannot open|无法打开|锁在|tidak bisa dibuka/i.test(s)
-  const contents = /\b(?:no|not|without|never|empty|nothing)\b|没有|沒有/i.test(s)
-    ? []
-    : [/护照|護照|passport/i.test(s) && 'passport', /现金|現金|\bcash\b/i.test(s) && 'cash'].filter(Boolean)
+  const stuck =
+    /打不开|打不開|won.t open|jammed|stuck|cannot open|无法打开|锁在|(?:tidak|belum) (?:bisa|boleh) dibuka|no se puede abrir|no abre|ne s'ouvre pas|เปิดไม่ได้|không mở được|開かない|열리지 않/iu.test(
+      s,
+    )
+  const contents = stuck ? lockedContents(s) : []
   let detail = stuck ? 'Safe access problem reported.' : excerpt
-  const lockedInside = stuck && /锁在里面|inside|locked in|trapped/i.test(s)
-  if (lockedInside && contents.length)
-    detail = 'Safe will not open. Reported inside — ' + contents.join(' and ') + '.'
+  if (contents.length) detail = 'Safe will not open. Reported inside — ' + contents.join(' and ') + '.'
   if (/重设密码也不行|reset (?:failed|did not work)/i.test(s)) detail += ' A code reset failed.'
   if (/退房|check[- ]?out/i.test(s) && /飞机|飛機|flight/i.test(s))
     detail += ' The guest mentioned checkout and a flight.'
@@ -62,7 +64,7 @@ function safeReport(s: string, excerpt: string) {
     /safe (?:was )?opened|保险箱已(?:经)?打开|금고를? 열어 드렸|เปิดตู้เซฟได้แล้ว|se abrió la caja|金庫が開きました|brankas (?:sudah|berhasil) dibuka/i.test(
       s,
     ) && !/not|cannot|未|没有/i.test(s)
-  const title = lockedInside && contents.includes('passport') ? 'Passport locked in safe' : 'Room safe'
+  const title = contents.includes('passport') ? 'Passport locked in safe' : 'Room safe'
 
   return { title, detail, opened, stuck }
 }
@@ -237,7 +239,7 @@ export function classify(entry: Entry, input: string): Fact {
   ) {
     return issue('stay', 'Check-in', excerpt, 'Verify the arrival record.', 'pending', !uncertain)
   }
-  if (/\bdeposit\b|押金/i.test(s)) {
+  if (depositMention.test(s)) {
     const outcome = depositOutcome(s)
     if (outcome === 'verify') flags.push('Verify the amount and payment status with finance.')
     return issue(
@@ -249,7 +251,7 @@ export function classify(entry: Entry, input: string): Fact {
       outcome === 'confirmed' && !open && !uncertain,
     )
   }
-  if (/passport|immigration|护照/i.test(s) && /scan|submit|report|扫描|提交/i.test(s)) {
+  if (passportReport(s)) {
     const filed = /(?:all|backlog).{0,60}(?:submitted|filed|已提交)/i.test(s) && !/not |never |未|没/i.test(s)
     return issue(
       'passport',
