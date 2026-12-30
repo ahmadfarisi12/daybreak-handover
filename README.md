@@ -36,6 +36,8 @@ curl.exe -fsS "http://127.0.0.1:3000/sample?morningDate=2026-05-30" | curl.exe -
 
 Use `POST /handover` with JSON containing `hotel` (id, name, signed UTC offset), `morningDate` (YYYY-MM-DD), `events` (array) and `proseText` (string). Event timestamps require an offset or Z. Each item includes a complete `text` plus display fields, priority, state, flags and source IDs. Resolve a reference with `report.sources[id].text`. See [DECISIONS.md](DECISIONS.md) for matching, uncertainty and supported prose.
 
+Each request accepts up to 1 MiB, 3,000 events and 12,000 characters per event description. Supply a unique ID for each event. Empty descriptions are flagged for review.
+
 | Result | Meaning |
 | --- | --- |
 | 200 | Handover ready. Read warnings even when the list is empty. |
@@ -53,6 +55,12 @@ npm run build
 ```
 
 This checks TypeScript, browser script syntax and the Node test suite. The HTTP tests start ephemeral loopback servers. They include an injected generation failure and check that errors keep a request ID without exposing private exception text.
+
+To measure the TypeScript modules exercised by the tests, run the following command on Node 24. Browser interactions and the deployed adapter are checked separately.
+
+```sh
+node --test --experimental-test-coverage --test-coverage-include="src/**/*.ts" --test-coverage-include="src/*.ts" test/*.test.ts
+```
 
 ## How a request moves through the project
 

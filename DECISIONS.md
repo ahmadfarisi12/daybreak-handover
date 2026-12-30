@@ -1,6 +1,6 @@
 # Decisions
 
-**Session** · 30 December 2026, 17:02–17:37 WIB (UTC+07), including deployment, revisions and browser checks. The first local version was tested by 17:17. This was one AI-assisted session.
+**Session** · 30 December 2026, 17:02–17:48 WIB (UTC+07), from opening the brief through the final deployed browser checks. The first local version was tested by 17:17. Documentation and the submission email followed the verification pass.
 
 ## What a manager sees
 
@@ -14,6 +14,7 @@ A plain browser script and Node's HTTP module keep one path from a request to a 
 - A dated prose section represents a shift. Use an explicit date and offset when supplied. For clock-only prefixes, treat 18:00 onward as the opening evening and earlier times as the morning date. This is a convention for overnight notes. Untimed excerpts are ordered at the shift boundary and labelled by shift. When no year is supplied, choose the year nearest to the median available event day, falling back to the requested morning with a warning.
 - Match on a known issue and location. A booking-name discrepancy and a missing deposit in the same room are separate. A corridor leak near a room stays a corridor issue. Unrecognised cases keep unique keys. Immigration reporting uses one property-wide thread, with incomplete batch closures flagged.
 - Old open issues remain **still open** even if updated. A closure of an outstanding issue is **newly resolved**. A fresh incident or reopened dispute is **new tonight** on its first shift. A later morning shows the unresolved dispute as **still open**. Routine older check-ins disappear from the queue. Closed threads that previously needed attention stay at the end as **resolved earlier**.
+- When two records for an issue disagree at the same instant, keep both references, flag the conflict and leave the issue open. Source IDs order the evidence for display. Only a later unambiguous confirmation can close the case. This conservative rule also applies to untimed notes sharing the shift boundary.
 
 For room 312 the first note leaves a charge undecided, a Chinese note records one night charged, and the guest later disputes it. The 21:00 call remains an unverified claim. This was the most surprising case. A single “resolved” flag would hide a live dispute, while discarding the prior resolution might lead the desk to charge twice.
 
@@ -35,9 +36,10 @@ The first deployment reported success but returned HTTP 500 on the home page. Th
 
 ## Final checks
 
-- On a fresh public clone at `240fee3`, `npm ci`, `npm run check` and `npm run build` passed on Node 24. The 37 tests cover the parsers, cross-shift rules, missing data, malformed requests and a simulated generator failure.
+- On a public clone at `ccc0b73`, `npm ci`, `npm run check` and `npm run build` passed on Node 24. The 44 tests cover the parsers, cross-shift rules, missing data, malformed requests, HTTP response headers and a simulated generator failure.
 - Two identical live requests for each date matched local generation. On 29 May, 13 items referenced 21 sources. On 30 May, 19 items referenced 31 sources. Each reference matched an original description or excerpt at or before the cutoff. The public API returned 400 for malformed JSON, an impossible date, a bad timestamp and a non-string log. An empty feed returned a warning.
 - A synthetic note saying “Wi-Fi has not been fixed” originally closed the issue. The shared negation check in `f78aa0e` corrected that. The deployed service kept it open and excluded a later 07:35am repair. A repeated confirmation of an older repair stays **resolved earlier**.
+- A second set of synthetic requests exposed three mistakes. A repair followed by another leak closed the case, an active-voice deposit payment left it outstanding, and swapping source IDs could reverse the result of conflicting updates. After `9a4c27c`, `e4f94d5` and `c763617`, the live API kept the leak open, distinguished full and partial payment, and flagged the conflict in either ID order. Comparing 25–31 May before and after the subsequent parser refactor yielded identical reports.
 - Chrome checks on the live site covered the bilingual dispute, the leak moving from newly resolved to resolved earlier, the missing deposit and the derived reporting deadline.
 - A separate local HTTP fixture delayed the first request and triggered a 500. Chrome displayed loading, failure and Retry. The retry returned a report. A synthetic entry containing literal HTML appeared as text in the evidence panel. A 390 px viewport opened the three-source deposit history in a dialog. The temporary fixture was kept outside the deliverable.
 
