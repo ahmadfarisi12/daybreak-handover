@@ -21,6 +21,22 @@ export function hasOutstandingWork(text: string): boolean {
 
 export const refundRequest = /\bdeposit refund|refund of (?:the )?deposit\b|退押金/i
 
+// A statement of payment is weaker than a confirmed settlement if the
+// same note reports a partial payment, a disputed claim or a reversal.
+export function depositOutcome(text: string): 'confirmed' | 'verify' | 'open' {
+  const disputed =
+    /\b(?:claims?|says?|disput\w*|revers\w*|partial\w*|in part|balance (?:due|outstanding)|unconfirmed|unable to verify|refund\w*)\b/i
+  if (disputed.test(text)) return 'verify'
+  if (/no deposit|declined|未收|没收|未付|尚未|没有|has yet to be/i.test(text)) return 'open'
+  const recorded =
+    /\bdeposit (?:(?:was|is|has been|now|fully) ){0,3}(?:taken|paid|collected|settled|received)\b/i
+  const received =
+    /\b(?:paid|collected|settled|received) (?:the )?(?:(?:[A-Z]{3} |[$€£])?[\d,.]+ )?deposit\b/i
+  return recorded.test(text) || received.test(text) || /已收(?:取)?押金|押金已付/i.test(text)
+    ? 'confirmed'
+    : 'open'
+}
+
 export function depositWaiver(text: string): 'confirmed' | 'verify' | undefined {
   if (
     !/\bwaives? (?:the )?deposit|deposit (?:is |was )?(?:not )?waived|no deposit (?:is )?required/i.test(text)

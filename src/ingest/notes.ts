@@ -1,5 +1,6 @@
 import type { Fact, Priority } from '../domain/model.ts'
 import {
+  depositOutcome,
   depositWaiver,
   embeddedInstruction,
   hasOutstandingWork,
@@ -38,7 +39,7 @@ export function classify(entry: Entry, input: string): Fact {
 
   // "Will be fixed" and "may be charged" describe intentions, not outcomes.
   const proposed =
-    /\b(?:will|would|may|might|should|could|to be|planned|proposed|scheduled|if)\b.{0,50}\b(?:resolved|repaired|fixed|restored|charged|collected|paid|applied|submitted|filed)\b|计划|打算|将要|akan diperbaiki/i.test(
+    /\b(?:will|would|may|might|should|could|to be|planned|proposed|scheduled|if)\b.{0,50}\b(?:resolved|repaired|fixed|restored|charged|collected|paid|settled|received|taken|applied|submitted|filed)\b|计划|打算|将要|akan diperbaiki/i.test(
       s,
     )
   const uncertain =
@@ -205,15 +206,15 @@ export function classify(entry: Entry, input: string): Fact {
     return issue('stay', 'Check-in', excerpt, 'Verify the arrival record.', 'pending', !uncertain)
   }
   if (/\bdeposit\b|押金/i.test(s)) {
-    const missing = /no deposit|declined|not collected|not settled|未收|没收/i.test(s)
-    const taken = /deposit (?:was )?(?:taken|paid|collected|received)|已收(?:取)?押金/i.test(s)
+    const outcome = depositOutcome(s)
+    if (outcome === 'verify') flags.push('Verify the amount and payment status with finance.')
     return issue(
       'deposit',
       'Deposit',
       /no deposit on file/i.test(s) ? 'No deposit on file.' : excerpt,
-      'Check the deposit record before collection.',
+      'Check the payment record and outstanding balance before any collection.',
       'pending',
-      taken && !missing && !open && !uncertain,
+      outcome === 'confirmed' && !open && !uncertain,
     )
   }
   if (/passport|immigration|护照/i.test(s) && /scan|submit|report|扫描|提交/i.test(s)) {

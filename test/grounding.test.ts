@@ -25,6 +25,22 @@ test('a stuck safe alone does not establish what is inside', () => {
   assert.doesNotMatch(safe.title + safe.detail, /passport|cash/i)
 })
 
+test('a disputed, partial or future payment cannot settle the deposit', () => {
+  for (const text of [
+    'Guest claims he paid the SGD 100 deposit.',
+    'Deposit paid in part. Balance outstanding.',
+    'Deposit will be settled tomorrow.',
+    'Deposit paid? Unable to verify.',
+    'Guest has not paid the deposit.',
+    'Deposit taken, then reversed.',
+  ]) {
+    const fact = note(text)
+    assert.equal(fact.closed, false, text)
+    assert.notEqual(fact.priority, 'fyi')
+    assert.match(fact.action!, /check|verify/i)
+  }
+})
+
 test('refunds, waivers and reversals are distinct from unpaid debt', () => {
   const waiver = note('prepaid in full, no deposit required.')
   assert.equal(waiver.closed, true)
