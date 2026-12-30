@@ -34,10 +34,54 @@ test('the leak resolves on the 29th and stays closed on the 30th', () => {
   assert.equal(find(30, 'evt_0008').priority, 'fyi')
 })
 
+test('a confirmation of an earlier repair is not a new resolution', () => {
+  const original = feed.events[1]
+  const repair = { ...original, id: 'repair', status: 'resolved', description: 'Aircon repaired.' }
+  const events = [
+    original,
+    { ...repair, timestamp: '2026-05-29T02:00:00+08:00' },
+    { ...repair, id: 'confirmation', timestamp: '2026-05-30T02:00:00+08:00' },
+  ]
+  const [item] = generate({ ...feed, events, proseText: '' }).items
+  assert.equal(item.state, 'resolved_earlier')
+  assert.equal(item.updated, '2026-05-30')
+  assert.deepEqual(item.refs, [original.id, 'repair', 'confirmation'])
+})
+
+test('a same-shift repair and recurrence starts a new open period, even with later updates', () => {
+  const original = feed.events[1]
+  const events = [
+    original,
+    {
+      ...original,
+      id: 'repair',
+      timestamp: '2026-05-29T23:10:00+08:00',
+      status: 'resolved',
+      description: 'Aircon repaired.',
+    },
+    { ...original, id: 'again', timestamp: '2026-05-29T23:40:00+08:00', description: 'Aircon failed again.' },
+    {
+      ...original,
+      id: 'update',
+      timestamp: '2026-05-30T01:00:00+08:00',
+      description: 'Aircon still broken.',
+    },
+  ]
+  const [item] = generate({ ...feed, events, proseText: '' }).items
+  assert.equal(item.state, 'new_tonight')
+  assert.equal(item.reopened, true)
+  assert.equal(item.since, '2026-05-29')
+  assert.equal(item.updated, '2026-05-30')
+  const [next] = generate({ ...feed, events, proseText: '', morningDate: '2026-05-31' }).items
+  assert.equal(next.state, 'still_open')
+  assert.equal(next.since, item.since)
+})
+
 test('a reported charge reconciles the no-show and a subsequent dispute reopens it', () => {
   assert.equal(find(28, 'evt_0010').state, 'newly_resolved')
   const dispute = find(29, 'evt_0012')
   assert.ok(dispute.reopened)
+  assert.equal(dispute.since, '2026-05-28')
   assert.match(dispute.detail, /one night/i)
   assert.match(dispute.text, /21:00/)
   assert.equal(find(30, 'evt_0010').state, 'still_open')
@@ -48,6 +92,8 @@ test('29 May does not borrow repairs, backlogs or deadlines from 30 May', () => 
   assert.ok(!early.sources.evt_0014 && !early.sources.evt_0019 && !early.sources.evt_0018)
   assert.doesNotMatch(JSON.stringify(early.items), /48 hours|48h|has arrived|back online/i)
   const report = find(30, 'evt_0019')
+  assert.match(report.action!, /overdue/i)
+  assert.doesNotMatch(find(29, 'evt_0009').action!, /overdue/i)
   assert.ok(report.refs.includes('evt_0001'))
   assert.match(report.text, /204.*2026-05-27 23:14/)
   assert.match(report.flags.join(' '), /207, 210, 211/)
