@@ -54,7 +54,8 @@ export function handler(build = generate, log = (entry: object) => console.log(J
       }
       if (req.method === 'GET' && path === '/sample') {
         const {hotel, events} = JSON.parse(readFileSync('data/events.json', 'utf8'))
-        return json(200,{hotel, events, proseText:readFileSync('data/night-logs.md','utf8'), morningDate:'2026-05-30'})
+        const date = new URL(req.url!, 'http://localhost').searchParams.get('morningDate') ?? '2026-05-30'
+        return json(200,{hotel, events, proseText:readFileSync('data/night-logs.md','utf8'), morningDate:date})
       }
       if (path !== '/handover') return json(404,{error:'Route not found.',requestId})
       if (req.method !== 'POST') {
