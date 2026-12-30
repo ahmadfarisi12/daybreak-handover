@@ -1,0 +1,22 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "functions": {
+    "api/desk.mjs": {
+      "includeFiles": "{data/**,dist/**}"
+    }
+  },
+  "rewrites": [
+    { "source": "/handover", "destination": "/api/desk?route=handover" },
+    { "source": "/sample", "destination": "/api/desk?route=sample" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {"key":"Content-Security-Policy","value":"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"},
+        {"key":"X-Content-Type-Options","value":"nosniff"}
+      ]
+    }
+  ]
+}

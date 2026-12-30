@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22.18" },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "start": "node src/server.ts",
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit && node --check public/app.js && npm test"
