@@ -25,6 +25,30 @@ function evidence({ fact: f, local, event }: Observation) {
     : { text: f.source, kind: 'prose', local, line: f.line, hasTime: Boolean(f.time) }
 }
 
+// IDs and line numbers order the evidence for display. They cannot decide
+// which of two simultaneous, contradictory updates is true.
+function statusHistory(records: Observation[]): Observation[] {
+  if (records.length < 2) return records
+  const open = new Set(records.filter((r) => !r.fact.closed).map((r) => r.local))
+  const conflicts = new Set(records.filter((r) => r.fact.closed && open.has(r.local)).map((r) => r.local))
+  if (!conflicts.size) return records
+
+  const history: Observation[] = []
+  for (const row of records) {
+    if (!conflicts.has(row.local)) history.push(row)
+    else if (!row.fact.closed) {
+      const fact = {
+        ...row.fact,
+        detail: 'The records disagree about whether the issue was resolved.',
+        action: 'Verify the outcome with the desk before acting.',
+        flags: [...row.fact.flags, 'Conflicting status at the same recorded time.'],
+      }
+      history.push({ ...row, fact })
+    }
+  }
+  return history
+}
+
 // Count changes in status, not repeated confirmations. A new open period
 // starts only after a real closure or the first report of a problem.
 function lifecycle(thread: Observation[], start: string) {
@@ -48,13 +72,14 @@ function lifecycle(thread: Observation[], start: string) {
   return { state, reopened: reopened && !resolved, since: (opened ?? last).fact.day }
 }
 
-function summarise(thread: Observation[], start: string, end: string, arrivals: Map<string, Observation[]>) {
+function summarise(records: Observation[], start: string, end: string, arrivals: Map<string, Observation[]>) {
+  const thread = statusHistory(records)
   const period = lifecycle(thread, start)
   if (!period) return
   const last = thread.at(-1)!
   const f = last.fact
 
-  const refs = thread.map((t) => t.fact.id)
+  const refs = records.map((t) => t.fact.id)
   let detail = f.detail
   let action = f.action
   const flags = [...f.flags]
@@ -87,7 +112,7 @@ function summarise(thread: Observation[], start: string, end: string, arrivals: 
   const text = [label + ' — ' + detail, action && 'Next step — ' + action, ...flags].filter(Boolean).join(' ')
   return {
     rank: weight(f.key),
-    evidence: [...thread, ...extra],
+    evidence: [...records, ...extra],
     item: {
       text,
       title: f.title,
