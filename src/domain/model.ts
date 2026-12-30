@@ -12,7 +12,7 @@ export type DeskEvent = {
 export type Fact = {
   id: string
   day: string // local calendar day, or handover morning for a shift with no clock time
-  time?: string // local HH:mm or HH:mm:ss
+  time?: string // hotel-local time, including fractions if supplied
   source: string // original description or verbatim excerpt
   line?: number
   key: string // stable topic:room or a unique key if unrelated
@@ -24,3 +24,10 @@ export type Fact = {
   closed: boolean
   flags: string[] // issues needing review
 }
+
+type Hotel = { id: string; name: string; timezone: string }
+export type Feed = { hotel: Hotel; morningDate: string; events: DeskEvent[]; proseText: string }
+
+export type Observation = { fact: Fact; local: string; event?: DeskEvent }
+
+export class InputError extends Error {}

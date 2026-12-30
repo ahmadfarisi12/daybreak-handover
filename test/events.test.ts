@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { eventFact } from '../src/events.ts'
-import type { DeskEvent } from '../src/types.ts'
+import { eventFact } from '../src/ingest/events.ts'
+import type { DeskEvent } from '../src/domain/model.ts'
 
 const read = (description: string, fields: Partial<DeskEvent> = {}) =>
   eventFact(

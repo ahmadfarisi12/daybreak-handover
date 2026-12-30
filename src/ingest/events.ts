@@ -1,4 +1,4 @@
-import type { DeskEvent, Fact, Priority } from './types.ts'
+import type { DeskEvent, Fact, Priority } from '../domain/model.ts'
 import { depositWaiver, embeddedInstruction, negatedCompletion, refundRequest } from './signals.ts'
 
 // A room can have several unrelated issues. Only merge a known topic at a

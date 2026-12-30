@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test, { type TestContext } from 'node:test'
-import { handler } from '../src/http.ts'
-import type { Feed } from '../src/time.ts'
+import { handler } from '../src/http/handler.ts'
+import type { Feed } from '../src/domain/model.ts'
 
 const empty: Feed = {
   hotel: { id: 'test-inn', name: 'Test Inn', timezone: '+08:00' },
